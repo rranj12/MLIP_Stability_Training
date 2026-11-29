@@ -14,7 +14,7 @@ always: 1 sets StABlE's own only_learn_if_unstable_threshold_reached: False, so 
    we give it the first 10,000 frames of the original MD17 trajectory.
 3. Runs third_party/StABlE-Training/stable_training.py with the authors' MD17 config
    (configs/stable_training/md17/train.yml); only paths, molecule, size, seed and n_epochs change.
-Runs in the mlipstab image of cloud/modal/app.py; launched by cloud/modal/stable_ft.py.
+Runs in the mlipstab image of cloud/modal/app.py; launched by cloud/modal/options.py (stable).
 """
 
 import shutil
