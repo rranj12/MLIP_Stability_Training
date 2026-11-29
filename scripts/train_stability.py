@@ -92,12 +92,23 @@ def main():
         used = dataclasses.asdict(ccfg)
     else:
         scfg = StageBConfig(**{**cfg["stage_b"], "device": str(backend.device)})
+        obs_fn = None
+        if scfg.obs_ratio > 0:  # option 2: StABlE's h(r) term; reference = training frames, as StABlE
+            from mlipstab.losses.observable import frame_hr, hr_surrogate
+            from mlipstab.units import kT
+            train = backend.frames("train")
+            g_ref = torch.cat([frame_hr(c) for c in train.split(1000)]).mean(0)
+
+            def obs_fn(model, batch_size):
+                pool = backend.stable_samples
+                x = pool[torch.randint(len(pool), (batch_size,), device=pool.device)].to(backend.device)
+                return hr_surrogate(backend.energy_fn, model, x, g_ref, kT(scfg.temperature))
         history = run_stage_b(
             backend.model, optimizer, scfg,
             simulate_fn=backend.make_simulate_fn(cfg, progress_dir=out / "rollouts"), energy_fn=backend.energy_fn,
             ef_loss_fn=ef_loss_fn, val_force_mae_fn=backend.val_force_mae_fn,
             anchor_fn=make_anchor_fn(scfg.anchor, backend.bonds, backend.b0, backend.frames("train")),
-            bonds=backend.bonds, b0=backend.b0)
+            bonds=backend.bonds, b0=backend.b0, obs_fn=obs_fn)
         used = dataclasses.asdict(scfg)
 
     backend.save(out / "ckpt.pt")

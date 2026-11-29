@@ -1,0 +1,9 @@
+# Option 1, support margin: the aspirin_fu margin loss, but a rollout frame also counts as a failure
+# when any atom pair leaves the distance range it takes in the 9,500 training frames, +/- 0.3 Å.
+# 0.3 Å flags none of the 10,500 val/test DFT frames (0.1-0.2 Å flag 0.02-0.2%).
+includes: [aspirin.yml]
+name: aspirin_support
+defaults:
+  train:
+    overrides:
+      detect: {pair_margin: 0.3}

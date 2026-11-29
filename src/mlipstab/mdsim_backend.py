@@ -18,7 +18,7 @@ import numpy as np
 import torch
 
 from mlipstab.data.bonds import bond_list, nonbonded_floor
-from mlipstab.detect import bond_deviation, extract_failure_pairs, unstable
+from mlipstab.detect import bond_deviation, extract_failure_pairs, out_of_support, pair_range, unstable
 from mlipstab.md import rollout
 
 CELL = 30.0  # Å, the dummy cubic cell prepare_rmd17.py writes (override with data.cell)
@@ -294,6 +294,15 @@ class MDSimBackend:
         every = sim["check_every_steps"]
         n_steps = int(round(sim["max_ps"] * 1000 / sim["timestep_fs"]))
         failed_fn = lambda x: unstable(x, self.bonds, self.b0, det["bond_threshold"])
+        bad_fn = None
+        if det.get("pair_margin") is not None:
+            # Option 1 (support margin): a frame also fails when any atom pair leaves the range it
+            # takes in the training frames, widened by pair_margin Å.
+            lo, hi = pair_range(self.frames("train"))
+            support = lambda x: out_of_support(x, lo, hi, det["pair_margin"])
+            failed_fn = lambda x: unstable(x, self.bonds, self.b0, det["bond_threshold"]) | support(x)
+            bad_fn = lambda traj: (bond_deviation(traj, self.bonds, self.b0) > det["bond_threshold"]) | support(traj)
+        self.stable_samples = None
         cycle = 0
 
         def simulate_fn(model):
@@ -310,7 +319,14 @@ class MDSimBackend:
                                          failed_fn, sim, stop_frac=sim["end_phase_fail_frac"],
                                          progress_fn=recorder)
             _, _, x_fail, x_anchor = extract_failure_pairs(
-                traj, self.bonds, self.b0, det["bond_threshold"], det["anchor_lag_steps"] // every)
+                traj, self.bonds, self.b0, det["bond_threshold"], det["anchor_lag_steps"] // every, bad_fn)
+            # Frames before each replica's first failure: samples of the model's Boltzmann
+            # distribution for the h(r) term (option 2). Rollouts reset failed replicas to x0.
+            bad = bad_fn(traj) if bad_fn else bond_deviation(traj, self.bonds, self.b0) > det["bond_threshold"]
+            first = torch.where(bad.any(0), bad.float().argmax(0), torch.full_like(bad[0], len(traj), dtype=torch.long))
+            keep = torch.arange(len(traj), device=bad.device)[:, None] < first[None]
+            keep[0] = False  # frame 0 is a training frame, not a sample of the model
+            self.stable_samples = traj[keep]
             return x_fail, x_anchor, failed.float().mean().item()
 
         return simulate_fn

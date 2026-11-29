@@ -1,0 +1,234 @@
+\documentclass{article}
+\usepackage{cs230}
+\usepackage[utf8]{inputenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts,amsmath,amssymb}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[labelsep=period]{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\setcitestyle{numbers,square}
+\setlist{nosep,leftmargin=1.3em}
+
+% Everything in red is a placeholder for results that are still running.
+\newcommand{\fillin}[1]{\textcolor{red}{[fill in: #1]}}
+\newcommand{\figbox}[2]{\fbox{\parbox[c][#1][c]{0.46\linewidth}{\centering\small #2}}}
+
+\title{Training Stable Machine-Learned Interatomic\\Potentials on Their Own Simulation Failures}
+
+\author{%
+  Daniel Argento \\ \texttt{dargento@stanford.edu} \And
+  Hubert Lu \\ \texttt{luhubert@stanford.edu} \And
+  Rishabh Ranjan \\ \texttt{rranjan2@stanford.edu}
+}
+
+\begin{document}
+\maketitle
+
+%====================================================================
+\section{Introduction}
+
+Machine-learned interatomic potentials (MLIPs) aim to match the accuracy of density functional
+theory (DFT), the expensive quantum-mechanical calculation that produces our labels, at a small
+fraction of its cost. Low test error does not guarantee a usable model. In a molecular dynamics
+(MD) simulation, the model's predicted forces step the atoms forward in time, and its errors can
+add up and push the molecule into impossible states such as overstretched bonds or colliding
+atoms~\cite{fu2023forces}. As with compounding error in imitation learning~\cite{ross2011dagger}, the
+model fails once its own outputs feed back into its inputs.
+
+The input to our algorithm is a molecule's atom types and 3D atomic positions $x$. We then use a
+graph neural network, SchNet~\cite{schutt2017schnet}, to output the molecule's total potential
+energy $U_\theta(x)$. The forces are its negative gradient, $F=-\nabla_x U_\theta(x)$.
+
+Our method mines hard negatives from the model's own simulations. We run MD with the model,
+collect the states where it fails, and apply a contrastive margin loss that raises their energy
+relative to nearby valid states. Because simulations favor low-energy states, this steers them
+away from the failures. We will compare against standard training and two published methods, StABlE
+(Stability-Aware Boltzmann Estimator)~\cite{raja2025stable} and CRMSE (Contrastive Regularized
+MSE)~\cite{tzivrailis2026crmse}. So far, we have run standard training and our own method.
+
+Our goal is unchanged from the proposal, but the first runs changed three settings. The planned
+margin weight overwhelmed the force loss, so we lowered $\lambda$ by a factor of 20 to 200. The
+default pretraining schedule stopped before convergence, so we lengthened it. To fit our compute
+budget, we evaluate for 100 ps instead of 1 ns. We also added a collision check at evaluation.
+
+%====================================================================
+\section{Dataset}
+
+We use the revised MD17 dataset (rMD17)~\cite{christensen2020rmd17}, released under a CC0 license.
+It contains 100{,}000 configurations for each of 10 small molecules, taken from the original MD17
+trajectories~\cite{chmiela2017md17} and relabeled with nearly noise-free DFT calculations. The
+frames of each molecule come from one MD trajectory and are correlated, so the authors provide
+official splits of 1{,}000 training and 1{,}000 test frames and advise training on no more than
+1{,}000 frames.
+
+So far we have processed ethanol (9 atoms), using official split 1. We divide its 1{,}000 training
+frames into 950 training and 50 validation frames. The 1{,}000 test frames are held out for
+accuracy metrics and as starting points for MD simulations.
+
+We subtract the mean training energy, and each graph connects atoms within 5\,\AA{} of each other.
+We use no data augmentation, since SchNet is invariant to rotations and translations.
+
+Beyond preprocessing, we use the training frames to define what physically reasonable structure
+looks like. We record a reference length $b_{ij}$ for each bond and a collision floor for each
+non-bonded pair, equal to its smallest training distance minus 0.5\,\AA.
+
+%====================================================================
+\section{Approach}\label{sec:approach}
+
+\paragraph{Pretraining.} We pretrain SchNet to match DFT energies $E$ and forces $F$ with
+$\mathcal{L}_{EF}=0.05\,\mathrm{MSE}(U_\theta,E)+0.95\,\mathrm{MSE}(-\nabla_x U_\theta,F)$, using
+Adam with learning rate $10^{-3}$ and batch size 100. StABlE's default learning-rate patience of
+5 epochs stopped training before convergence, because an epoch on 950 frames is only 10 steps. We
+retrained with patience 50 and report both models, since the undertrained one fails often enough
+to test our method.
+
+\paragraph{Stability training.} Starting from a pretrained model, we alternate simulation and
+learning. We run 128 independent Langevin simulations (replicas) for 20 ps at 500\,K, the nominal
+temperature of MD17~\cite{tzivrailis2026crmse}. Langevin dynamics steps the atoms forward with the
+predicted forces and adds friction and noise to hold the temperature fixed.
+
+A replica fails when any bond deviates from $b_{ij}$ by more than 0.25\,\AA. We save its first
+failing frame $\tilde x$ as a hard negative and pair it with an anchor $x_0$, the same replica
+250 fs earlier. We then update the model on
+\begin{equation}
+  \mathcal{L}(\theta)=\mathcal{L}_{EF}(\theta)+\lambda\,\frac{1}{|B|}\sum_{(\tilde x,x_0)\in B}
+  \operatorname{softplus}\!\big(m-[\,U_\theta(\tilde x)-U_\theta(x_0)\,]\big),
+  \label{eq:margin}
+\end{equation}
+where $B$ is a batch of failure-anchor pairs. The first term keeps the model accurate on DFT data.
+The second, a smooth hinge loss~\cite{lecun2006ebm}, raises each failure's energy relative to its
+anchor and decays smoothly once the gap exceeds the margin $m$. We set $m=10\,k_BT$, where $k_BT$
+is the typical thermal energy at temperature $T$, so a failure that meets the margin is about
+$e^{-10}$ times as likely as its anchor. Gradients flow through both energies, so a constant energy
+offset cancels. This detail matters, because with gradients through only $U_\theta(\tilde x)$
+the loss would keep pushing all energies up without ever closing the gap.
+
+We run up to 3 cycles of 500 Adam steps with learning rate $10^{-5}$, 100 labeled frames and 16
+pairs per batch, and $\lambda\in\{0.0005, 0.005\}$. A safeguard reverts the last cycle if the
+validation force error rises by more than 10\% (15\% in the $\lambda=0.005$ runs). It never
+triggered.
+
+\paragraph{Evaluation.} For each model we run 256 replicas at 500\,K for 100 ps from the same
+held-out test frames. The stability time $\tau$ is the first time a bond deviates more than
+0.5\,\AA{} from $b_{ij}$~\cite{fu2023forces} or a non-bonded pair collides. Unlike evaluation,
+training uses the stricter 0.25\,\AA{} to catch failures early~\cite{raja2025stable}.
+
+Our planned primary metric is the median $\tau$, estimated with Kaplan-Meier because replicas that
+outlast the cap are censored. Fewer than half the replicas failed in every run, so the median lies
+beyond 100 ps. We instead report the fraction of replicas stable at 100 ps, compare failure counts
+with a two-proportion z-test, and report test force mean absolute error (MAE).
+
+%====================================================================
+\section{Partial Results}\label{sec:results}
+
+All runs use SchNet on ethanol with one seed (Table~\ref{tab:results}, Fig.~\ref{fig:survival}).
+Two findings stand out. Most failures came from undertraining, and the margin loss helped where the
+model failed often enough to give it a training signal.
+
+\begin{table}[h]
+  \centering\small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{llccc}
+    \toprule
+    Pretraining & Loss & Force MAE (meV/\AA) & Failed / 256 & Stable at 100\,ps \\
+    \midrule
+    Undertrained (patience 5) & Standard & 53.3 & 66 & 74.2\% \\
+    Undertrained (patience 5) & Margin, $\lambda=0.0005$ & 52.0 & 41 & 84.0\% \\
+    Undertrained (patience 5) & Margin, $\lambda=0.005$ & 53.0 & 6 & 97.7\% \\
+    \midrule
+    Converged (patience 50) & Standard & 19.1 & 8 & 96.9\% \\
+    Converged (patience 50) & Margin, $\lambda=0.0005$ & 19.2 & 8 & 96.9\% \\
+    Converged (patience 50) & Margin, $\lambda=0.005$ & 21.2 & 9 & 96.5\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{SchNet on rMD17 ethanol, one seed. Test force MAE on 1{,}000 frames, and stability of
+  256 replicas over 100\,ps at 500\,K.}
+  \label{tab:results}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/survival.pdf}
+  \caption{Kaplan-Meier survival of the 256 replicas for the undertrained (left) and converged
+  (right) pretrained models.}
+  \label{fig:survival}
+\end{figure}
+
+\paragraph{Undertraining accounted for most failures.} Retraining with patience 50 cut the test
+force error from 53.3 to 19.1 meV/\AA. It also cut the failures from 66 to 8 of 256.
+
+\paragraph{The margin loss helps the undertrained model.} On the undertrained model, the margin
+loss cut failures from 66 to 41 ($\lambda=0.0005$, $p=0.007$) and to 6 ($\lambda=0.005$,
+$p<10^{-10}$) without raising the force error. With one seed, these $p$-values reflect variation
+across replicas, not across training runs. These runs also include 1{,}500 extra steps of fine-tuning on $\mathcal{L}_{EF}$, so a
+control with $\lambda=0$ is still needed.
+
+\paragraph{No measurable effect on the converged model.} On the converged model the three runs are
+indistinguishable (8, 8, and 9 failures), and $\lambda=0.005$ raised the force error by 11\%. This
+test had little signal, since its simulations yielded only 2 to 7 failure pairs to train on.
+
+\paragraph{Most failures were collisions.} Training flags only bond failures, yet 60 of the 66
+evaluation failures of the undertrained baseline were collisions, and all 6 that remained at
+$\lambda=0.005$ were collisions. The margin loss therefore reduced collisions without ever training
+on them. Either the two failure types are linked, or the collision check flags states that are not
+real failures. This matters because it decides whether training should also target collisions.
+
+\paragraph{The planned margin weight was too large.} Our planned $\lambda=0.1$ raised the
+validation force error by 52\% after one cycle, so we lowered $\lambda$.
+
+\paragraph{Remaining work.} In order, we will do the following.
+\begin{enumerate}
+  \item Run the $\lambda=0$ control on the undertrained model.
+  \item Move to aspirin, where SchNet fails much sooner than on ethanol~\cite{fu2023forces}, with 300 ps evaluation and 3 seeds.
+  \item Run the two published baselines. StABlE matches a histogram of interatomic distances to a reference, and CRMSE raises the energy of model samples. Unlike both, our method changes only states the model actually failed on.
+  \item Check whether the collision failures are real, and add them to training if so.
+\end{enumerate}
+
+\begin{thebibliography}{9}\small
+\bibitem{chmiela2017md17}
+S.~Chmiela, A.~Tkatchenko, H.~E. Sauceda, I.~Poltavsky, K.~T. Sch\"utt, and K.-R. M\"uller.
+Machine learning of accurate energy-conserving molecular force fields. \emph{Science Advances},
+3(5):e1603015, 2017.
+
+\bibitem{christensen2020rmd17}
+A.~S. Christensen and O.~A. von Lilienfeld. On the role of gradients for machine learning of
+molecular energies and forces. \emph{Machine Learning: Science and Technology}, 1(4):045018,
+2020. Data: \url{https://doi.org/10.6084/m9.figshare.12672038}.
+
+\bibitem{fu2023forces}
+X.~Fu, Z.~Wu, W.~Wang, T.~Xie, S.~Keten, R.~G\'omez-Bombarelli, and T.~Jaakkola. Forces are
+not enough: Benchmark and critical evaluation for machine learning force fields with molecular
+simulations. \emph{Transactions on Machine Learning Research}, 2023.
+
+\bibitem{lecun2006ebm}
+Y.~LeCun, S.~Chopra, R.~Hadsell, M.~Ranzato, and F.~J. Huang. A tutorial on energy-based
+learning. In \emph{Predicting Structured Data}. MIT Press, 2006.
+
+\bibitem{raja2025stable}
+S.~Raja, I.~Amin, F.~Pedregosa, and A.~S. Krishnapriyan. Stability-aware training of machine
+learning force fields with differentiable Boltzmann estimators. \emph{Transactions on Machine
+Learning Research}, 2025. Code: \url{https://github.com/ASK-Berkeley/StABlE-Training}.
+
+\bibitem{ross2011dagger}
+S.~Ross, G.~J. Gordon, and J.~A. Bagnell. A reduction of imitation learning and structured
+prediction to no-regret online learning. In \emph{Proceedings of the 14th International Conference
+on Artificial Intelligence and Statistics (AISTATS)}, 2011.
+
+\bibitem{schutt2017schnet}
+K.~T. Sch\"utt, P.-J. Kindermans, H.~E. Sauceda, S.~Chmiela, A.~Tkatchenko, and K.-R. M\"uller.
+SchNet: A continuous-filter convolutional neural network for modeling quantum interactions. In
+\emph{Advances in Neural Information Processing Systems}, volume~30, 2017.
+
+\bibitem{tzivrailis2026crmse}
+D.~Tzivrailis, G.~Sotiropoulos, A.~Rosso, and E.~Kawasaki. Contrastive regularization of machine
+learning potentials. \emph{arXiv preprint arXiv:2606.31660}, 2026.
+\end{thebibliography}
+
+\end{document}

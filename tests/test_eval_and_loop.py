@@ -136,3 +136,17 @@ def test_stage_b_runs_with_counterfactual_anchor_and_restoring_hinge():
                        bonds=bonds, b0=b0, log=lambda *_: None)
     assert torch.isclose((pushed["anchor"][0, 1] - pushed["anchor"][0, 0]).norm(), torch.tensor(1.0))
     assert model.a.item() > 0 and hist[0]["steps"] >= 1
+
+
+def test_stage_b_observable_term_is_scaled_to_ratio_and_logged():
+    model = Toy()
+    opt = torch.optim.SGD(model.parameters(), lr=1e-3)
+    energy = lambda m, x: m.a * (x ** 2).sum(dim=(1, 2))
+    x = torch.ones(2, 2, 3)
+    ef = lambda m, b: (m.a - 1.0) ** 2  # gradient norm 2 at a = 0
+    obs = lambda m, b: (3.0 * m.a, torch.tensor(0.5))  # surrogate gradient norm 3
+    cfg = StageBConfig(n_cycles=1, steps_per_cycle=2, lam=0.0, fixed_budget=True, obs_ratio=0.5)
+    hist = run_stage_b(model, opt, cfg, lambda m: (x, x, 0.5), energy, ef_loss_fn=ef,
+                       val_force_mae_fn=lambda m: 1.0, log=lambda *_: None, obs_fn=obs)
+    assert abs(hist[0]["obs_weight"] - 0.5 * 2 / 3) < 1e-6
+    assert hist[0]["l_obs"] == 0.5
