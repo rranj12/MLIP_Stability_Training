@@ -61,3 +61,21 @@ def test_extract_failure_pairs_takes_first_failure_and_lagged_anchor():
     assert reps.tolist() == [1, 2]
     assert t_fail.tolist() == [4, 5]
     assert torch.isclose(x_fail[0, 1, 0], torch.tensor(1.4)) and x_anchor[0, 1, 0].item() == 1.0
+
+
+def test_out_of_support_flags_folded_pair_but_not_reference_frames():
+    from mlipstab.detect import extract_failure_pairs, out_of_support, pair_range
+    torch.manual_seed(0)
+    ref = torch.tensor([[0., 0, 0], [1, 0, 0], [3, 0, 0]]) + 0.05 * torch.randn(50, 3, 3)
+    lo, hi = pair_range(ref)
+    assert not out_of_support(ref, lo, hi, 0.3).any()
+    folded = ref[0].clone()
+    folded[2] = torch.tensor([1.0, 1.0, 0.0])  # atom 2 folds back next to atom 0 (2.0 Å -> ~1.4 Å from 0)
+    assert out_of_support(folded, lo, hi, 0.3)
+    traj = torch.stack([ref[:4], ref[4:8]], dim=0).transpose(0, 1)  # (T=4, R=2, N, 3)
+    traj = traj.clone()
+    traj[2, 1] = folded
+    bad_fn = lambda t: out_of_support(t, lo, hi, 0.3)
+    replicas, fail_t, x_fail, x_anchor = extract_failure_pairs(traj, None, None, None, 1, bad_fn)
+    assert replicas.tolist() == [1] and fail_t.tolist() == [2]
+    assert torch.equal(x_anchor[0], traj[1, 1])

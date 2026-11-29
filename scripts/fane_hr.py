@@ -4,7 +4,9 @@
 its frames up to and including the first frame whose bond deviation exceeds 0.5 Å; error is
 mean |h - h_ref| x 10. Bonds come from the run's first frame, as in the notebook.
 
-    python fane_hr.py <molecule> <runs_root>    # runs_root/<variant>_seed<s>/rep*/atoms.traj
+    python fane_hr.py <molecule> <runs_root> [variants] [out_name]   # runs_root/<variant>_seed<s>/rep*/atoms.traj
+
+variants (comma-separated) restricts to those variants' finished runs; out_name replaces hr.json.
 
 Writes <runs_root>/hr.json (per-run errors) and hr_curves.npz (reference and per-variant mean h(r)).
 """
@@ -70,12 +72,15 @@ def load_run(run_dir, gt_traj):
     return traj, collapse_pt, trimmed
 
 
-def main(molecule, root):
+def main(molecule, root, variants=None, out_name='hr.json'):
     gt_traj = torch.FloatTensor(np.load(DATA / f'md17_{molecule}.npz')['R'])
     hist_gt = get_hr(gt_traj)
     lo, hi = pair_range(gt_traj)
     runs, curves = {}, {}
     for traj in sorted(root.glob('*_seed*/rep*/atoms.traj')):
+        if variants is not None and (traj.parent.parent.name.rsplit('_seed', 1)[0] not in variants
+                                     or not (traj.parent / 'result.json').exists()):
+            continue
         full, collapse_pt, trimmed = load_run(traj.parent, gt_traj)
         stable = full[:collapse_pt]
         hist = get_hr(stable)
@@ -87,10 +92,11 @@ def main(molecule, root):
                       'strict_failure_ps': {str(m): strict_failure_ps(full, lo, hi, m) for m in PAIR_MARGINS}}
         curves.setdefault(traj.parent.parent.name.rsplit('_seed', 1)[0], []).append(hist)
         print(name, runs[name], flush=True)
-    (root / 'hr.json').write_text(json.dumps(runs, indent=1) + '\n')
-    np.savez(root / 'hr_curves.npz', r=BINS[1:], reference=hist_gt,
+    (root / out_name).write_text(json.dumps(runs, indent=1) + '\n')
+    np.savez(root / out_name.replace('hr', 'hr_curves', 1).replace('.json', '.npz'), r=BINS[1:], reference=hist_gt,
              **{k: np.mean(v, axis=0) for k, v in curves.items()})
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], Path(sys.argv[2]))
+    main(sys.argv[1], Path(sys.argv[2]), sys.argv[3].split(',') if len(sys.argv) > 3 else None,
+         *sys.argv[4:5])

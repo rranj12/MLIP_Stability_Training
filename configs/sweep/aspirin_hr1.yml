@@ -1,0 +1,9 @@
+# Option 2, margin + h(r): the aspirin_fu margin loss (bond detector) plus StABlE's h(r) observable
+# term (mlipstab.losses.observable), weighted so its gradient norm is obs_ratio x the E/F gradient
+# norm at the first update. Set stage_b.obs_ratio per run (aspirin_hr0.3.yml and aspirin_hr1.yml).
+includes: [aspirin.yml]
+name: aspirin_hr1
+defaults:
+  train:
+    overrides:
+      stage_b: {obs_ratio: 1.0}

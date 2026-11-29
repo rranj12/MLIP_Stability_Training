@@ -28,6 +28,9 @@
         these results, agrees.
   \item Structure accuracy (h(r)) is unchanged in the first 10~ps, but gets steadily worse the longer the
         margin-loss naphthalene runs go (0.11~$\to$~0.35).
+  \item \good{\textbf{Fix found (aspirin, Section 6):}} counting non-bonded distortions as failures during training
+        (``support-margin'') keeps the molecule physical $\sim$2.5$\times$ longer under the strict check and halves the
+        h(r) error, at the same force error. Adding StABlE's h(r) loss to our training had no measurable effect.
   \item \textbf{Bottom line:} as currently trained and tuned, the margin loss mostly teaches SchNet to avoid
         the failure \emph{detector}, not to stay physical. It should not yet be claimed as a stability
         improvement. Fix: train and select $\lambda$ with a failure definition that includes non-bonded
@@ -174,10 +177,74 @@ Combined (repo default)      & best $\lambda$: 26\%~$\to$~19\% (within noise) & 
   \item Aspirin h(r): ours 0.06 vs.\ Fu 0.36 $\pm$ 0.57. We have not investigated the difference.
 \end{itemize}
 
+\section*{6.\ Three fixes tested on aspirin}
+Aspirin only, 3 seeds $\times$ 5 Fu-style simulations each, $\lambda{=}10^{-3}$ (not re-tuned). Goal: find which
+route is worth scaling up, not a final result.
+\begin{itemize}
+  \item \textbf{Option 1 --- support-margin.} Same margin loss, but a frame counts as ``failed'' if a bond breaks
+        \emph{or} any atom pair goes more than 0.3~\AA\ outside the range it takes in the training data.
+  \item \textbf{Option 2 --- margin + h(r) term.} Adds StABlE's h(r) loss (Boltzmann gradient estimator) to our
+        margin training, weight 0.3 or 1.
+  \item \textbf{Option 3 --- StABlE after margin.} The authors' StABlE code, unmodified, started from the margin model
+        (results pending; added when the last simulations finish).
+\end{itemize}
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+ & Force error & Bond rule & Strict check & Hidden & \multicolumn{2}{c}{h(r) error} \\
+\cmidrule(lr){6-7}
+Model & (meV/\AA) & mean (ps), reach 300 & median (ps) & distortion & all & 0--10~ps \\
+\midrule
+Stage A                 & 36.8$^\ddagger$ & 61, 0/15   & 21 & 44\% & 0.06 & 0.08 \\
+$\lambda{=}0$ (control) & 36.7 & 48, 0/15   & 41 & 22\% & 0.06 & 0.09 \\
+Margin                  & 38.1 & 221, 9/15  & 36 & \bad{83\%} & 0.09 & 0.08 \\
+\textbf{1: support-margin} & 37.6$^*$ & 190, 6/15 & \good{\textbf{90}} & \good{\textbf{40\%}} & \good{\textbf{0.04}} & 0.09 \\
+2: + h(r), weight 0.3   & 37.9 & 220, 7/15  & 41 & 78\% & 0.06 & 0.08 \\
+2: + h(r), weight 1     & 38.1 & 195, 5/14$^\dagger$ & 30 & 77\% & 0.09 & 0.08 \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Hidden distortion = share of the bond-rule ``stable'' time in which the strict check has already failed.
+h(r): mean over simulations, stable part only. $^*$2 seeds (seed-2 tune evaluation missing). $^\dagger$1 run being redone. $^\ddagger$test frames (Section 1); other force errors on tune frames.}
+
+\begin{center}
+\includegraphics[width=\linewidth]{figures/options.pdf}
+\end{center}
+
+\begin{itemize}
+  \item \good{\textbf{Option 1 works.}} The molecule stays physical $\sim$2.5$\times$ longer under the strict check
+        (median 90 vs 36~ps), hidden distortion drops from 83\% to 40\%, and h(r) error halves (0.04 vs 0.09),
+        at no cost in force error. Bond-rule time drops a bit (190 vs 221~ps): the margin model's extra bond-rule
+        time was mostly distorted time.
+  \item The gain holds at every strict margin, including one looser than it trained on:
+        median 79/90/135~ps vs.\ margin 31/36/44~ps at 0.3/0.5/1.0~\AA.
+  \item \textbf{Why h(r) improves.} Splitting the h(r) error by distance (pooled curves): bonds are right in both
+        models ($<$1.7~\AA: 0.007 vs 0.004). The margin model's error is in molecular \emph{shape} --- atoms two bonds
+        apart (0.018 vs 0.003) and far pairs (0.044 vs 0.013). It almost never creates impossible distances
+        ($<$0.01\% of pairs outside the reference range); it spends too long in rare, distorted shapes.
+        Penalizing the first steps of a drift keeps the model in normal shapes.
+  \item \bad{\textbf{Option 2 does nothing measurable.}} Every number is within noise of the plain margin model.
+        The h(r) loss barely moves during training (0.17--0.21) and its weight is small next to the margin term.
+  \item \textbf{What is new vs.\ StABlE.} StABlE corrects the model's \emph{average} structure with ensemble
+        gradients and costly simulations. Option 1 targets the specific bad shapes the model visits, with a rule
+        read off the training data: no extra reference calculations, no ensemble gradient. Together with the
+        hidden-distortion metric (showing bond-only training games the detector), this is our contribution.
+\end{itemize}
+\textbf{Caveats.}
+\begin{itemize}
+  \item Option 1 trains on a rule close to the strict check (0.3 vs 0.5~\AA), so the strict check is not fully
+        independent; h(r) is the fairer evidence, and it also improved. 0.3~\AA\ was chosen once, not tuned.
+  \item One molecule, $\lambda$ not re-tuned for the new options.
+  \item Option 2's samples are from the previous cycle's simulations (slightly off-policy; StABlE re-simulates
+        before every update).
+  \item These simulations ran on CPU (baselines on GPU): statistically equivalent, not bit-identical.
+        3 trajectories corrupted by an overlapping earlier job were detected, discarded and rerun.
+\end{itemize}
+
 \section*{Next steps}
 \begin{itemize}
-  \item Retrain Stage B so that ``failure'' includes non-bonded distortions (same rule as the strict check),
-        and select $\lambda$ with the combined criterion. Then re-run this exact evaluation.
+  \item Scale up support-margin (Section 6): other molecules, tune $\lambda$ and the 0.3~\AA\ buffer
+        (try 0.1, 0.5, 1.0), select with the combined criterion.
   \item Report the strict check and h(r) alongside Fu's bond rule for every model in the paper.
   \item Repeat for GemNet-T (partner's runs) once Stage A finishes.
 \end{itemize}

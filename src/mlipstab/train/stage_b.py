@@ -14,6 +14,9 @@ the MDsim glue.
 Optional:
     anchor_fn(x_fail, x_anchor)   -> replacement anchors (see losses/anchors.py)
     bonds, b0                     -> bond list + lengths, needed when restore_weight > 0
+    obs_fn(model, batch_size)     -> (surrogate, h(r) loss) from losses/observable.py; used when
+                                     obs_ratio > 0. Its weight is fixed at the first update so that
+                                     the observable gradient norm is obs_ratio x the E/F gradient norm.
 """
 
 import copy
@@ -46,11 +49,13 @@ class StageBConfig:
     guardrail_rel: float = 0.10  # stop if val force MAE rises > 10% over Stage A
     stop_fail_frac: float = 0.05  # stop once < 5% of replicas fail in a rollout
     grad_clip: float = 1.0
+    obs_ratio: float = 0.0  # > 0: add StABlE's h(r) term (option 2), scaled as described above
+    obs_batch: int = 64
     device: str = "cpu"
 
 
 def run_stage_b(model, optimizer, cfg, simulate_fn, energy_fn, ef_loss_fn,
-                val_force_mae_fn, anchor_fn=None, bonds=None, b0=None, log=print):
+                val_force_mae_fn, anchor_fn=None, bonds=None, b0=None, log=print, obs_fn=None):
     if cfg.restore_weight > 0 and bonds is None:
         raise ValueError("restore_weight > 0 needs bonds and b0")
     buffer = FailureBuffer(cfg.buffer_capacity)
@@ -58,6 +63,9 @@ def run_stage_b(model, optimizer, cfg, simulate_fn, energy_fn, ef_loss_fn,
     margin = cfg.margin_kT * scale
     base_mae = val_force_mae_fn(model)
     history = []
+    obs_weight = None
+    if cfg.obs_ratio > 0 and obs_fn is None:
+        raise ValueError("obs_ratio > 0 needs obs_fn")
 
     for cycle in range(cfg.n_cycles):
         x_fail, x_anchor, fail_frac = simulate_fn(model)
@@ -78,6 +86,16 @@ def run_stage_b(model, optimizer, cfg, simulate_fn, energy_fn, ef_loss_fn,
         for step in range(cfg.steps_per_cycle):
             loss = ef_loss_fn(model, cfg.batch_labeled)
             l_stab = None
+            l_obs = None
+            if cfg.obs_ratio > 0:
+                surrogate, l_obs = obs_fn(model, cfg.obs_batch)
+                if obs_weight is None:
+                    params = [p for p in model.parameters() if p.requires_grad]
+                    norm = lambda y: torch.sqrt(sum((g ** 2).sum() for g in torch.autograd.grad(
+                        y, params, retain_graph=True, allow_unused=True) if g is not None))
+                    obs_weight = (cfg.obs_ratio * norm(loss) / norm(surrogate)).item()
+                    log({"obs_weight": obs_weight})
+                loss = loss + obs_weight * surrogate
             if len(buffer) and (cfg.lam != 0 or cfg.restore_weight > 0):
                 xf, xa, _ = buffer.sample(cfg.batch_pairs, device=cfg.device)
                 e_fail = energy_fn(model, xf)
@@ -98,7 +116,8 @@ def run_stage_b(model, optimizer, cfg, simulate_fn, energy_fn, ef_loss_fn,
             optimizer.step()
             if not cfg.fixed_budget and l_stab is not None and l_stab.item() < cfg.stab_loss_tol:
                 break
-        record.update(steps=step + 1, l_stab=l_stab.item() if l_stab is not None else None)
+        record.update(steps=step + 1, l_stab=l_stab.item() if l_stab is not None else None,
+                      l_obs=l_obs.item() if l_obs is not None else None, obs_weight=obs_weight)
 
         mae = val_force_mae_fn(model)
         record["val_force_mae"] = mae
