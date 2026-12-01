@@ -204,7 +204,7 @@ Each option below is a different way to also teach the model ``don't twist''.
         (0.1 and 0.2~\AA\ wrongly flag 0.2\% and 0.02\%), so the rule never punishes real shapes.
   \item \textbf{Option 2 --- Margin + structure goal (2 versions).} Margin training plus a second goal taken from the
         StABlE paper: the overall distribution of atom--atom distances, h(r), should match real data.
-        Loss $= L_{EF} + \lambda L_{\mathrm{margin}} + w\,\lVert\langle h\rangle_{\mathrm{model}} - h_{\mathrm{ref}}\rVert^2$,
+        Loss $= L_{EF} + \lambda L_{\mathrm{margin}} + w\,\|\langle h\rangle_{\mathrm{model}} - h_{\mathrm{ref}}\|^2$,
         trained with StABlE's estimator (no backpropagation through the simulation).
         The two versions differ only in how much this goal counts: $w$ is set so its gradient starts at 0.3$\times$ or
         1$\times$ the size of the force-fitting gradient.
