@@ -2,6 +2,7 @@
 
 import json
 import time
+import traceback
 from pathlib import Path
 
 import torch
@@ -15,6 +16,30 @@ class RolloutRecorder:
         self.interval_s = interval_s
         self.started = time.monotonic()
         self.last_saved = None
+
+    def failure(self, step, x, v, forces, exc):
+        """Capture the failing force call, without changing successful integration steps."""
+        record = {"step": step, "timestep_fs": self.timestep_fs,
+                  "exception": repr(exc), "traceback": traceback.format_exc(),
+                  "previous_positions": x.detach().cpu(), "previous_velocities": v.detach().cpu(),
+                  "previous_forces": forces.detach().cpu()}
+        # The integrator has not returned its new positions when force evaluation raises.
+        # Read those inputs from the exception traceback, including GemNet's graph when present.
+        tb = exc.__traceback__
+        while tb is not None:
+            name, local = tb.tb_frame.f_code.co_name, tb.tb_frame.f_locals
+            if name == "calculate_energy_force" and "radii" in local:
+                record["attempted_positions"] = local["radii"].detach().cpu()
+            if name == "select_edges" and "data" in local:
+                record["graph"] = {key: local[key].detach().cpu() for key in
+                                   ("edge_index", "cell_offsets", "neighbors", "edge_dist", "edge_vector")}
+                record["graph"].update({key: getattr(local["data"], key).detach().cpu()
+                                        for key in ("pos", "natoms", "cell")})
+            tb = tb.tb_next
+        temporary = self.directory / "failure.tmp"
+        torch.save(record, temporary)
+        temporary.replace(self.directory / "failure.pt")
+        print(f"Captured rollout failure at step {step}: {self.directory / 'failure.pt'}", flush=True)
 
     def __call__(self, step, frames, failed, finished=False):
         now = time.monotonic()

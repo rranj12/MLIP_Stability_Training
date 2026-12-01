@@ -9,7 +9,101 @@ select runs against. Original MD17 data and the isolated environment are prepare
 a one-epoch timing pilot **completed** within a cumulative one-GPU-hour cap.
 The subsequent single-trajectory MD diagnostic completed **20 ps without a detected
 bond failure**. This has **not reproduced the older paper's reported ~8 ps failure**.
-Full training and sweeps remain unauthorized.
+The full resumable launcher and failure diagnostics were locally tested before
+launch. **Full training was authorized and launched November 26 at 21:30 EST**
+with a 168-hour cumulative cap and the paper's stopping rules. **Paused at the
+user's request November 29 at 11:14 EST**, before reaching those stopping rules.
+Best validation force MAE is **1.626182 meV/Å at epoch 260**; latest complete
+epoch is 261 after 61.6837 recorded training hours. Best raw/EMA and latest resume
+checkpoints were backed up locally and verified. No full-baseline evaluation has
+started. Stopped app (zero running tasks):
+[ap-0jyd3LyQIxiqZC9jjZ6Zfz](https://modal.com/apps/rishabh12ranjan/main/ap-0jyd3LyQIxiqZC9jjZ6Zfz).
+The first epoch completed in **944.25 s (15.74 min)** with validation force MAE
+**16.9745 meV/Å**. Its raw/EMA checkpoint pair was downloaded and verified: all
+121 AdamW states are at step 9,499, the scheduler is at epoch 1, weights and optimizer
+tensors are finite, and RNG/elapsed-time state is present. Training continued into
+epoch 2. No full-baseline MD evaluation has run.
+
+## Full-run launcher (prepared November 26)
+
+`cloud/modal/fane_training.py` reuses the pilot's isolated image, data and pinned
+MDsim revision. It starts a fresh seed-0 run under `full_seed0/`; it does not resume
+the pilot's pre-scheduler checkpoint or overwrite pilot artifacts.
+
+The user authorized 168 GPU-container hours on November 26. The first command below
+has been executed; do not launch a duplicate. Recovery remains an explicit action
+after a failed/interrupted segment:
+
+```bash
+# Example seven-day allocation; training only, no automatic MD evaluation.
+/opt/anaconda3/envs/modal-env/bin/python -m modal run --detach \
+  cloud/modal/fane_training.py::main --budget-hours 168
+
+# Recovery after a failed/interrupted segment, retaining the same total budget.
+/opt/anaconda3/envs/modal-env/bin/python -m modal run --detach \
+  cloud/modal/fane_training.py::main --budget-hours 168 --resume
+```
+
+The launcher chains at most 23-hour segments. Each segment reserves its allocation
+in `budget.json` before training; interrupted attempts remain fully charged.
+Successful segments refund unused time while retaining 120 seconds for commit and
+shutdown overhead. Explicit recovery cannot increase the budget. No automatic
+retries, no implicit default budget, and no budget reset on resume. This is a
+conservative execution allowance, not a dollar-denominated billing cap; preparation,
+startup, storage, and separate evaluation also incur costs.
+
+The native MDsim epoch loop is used unchanged. Its ordinary raw checkpoint is
+written **before** validation/scheduling and omits elapsed time. The adapter saves
+an additional complete-epoch raw checkpoint **after** the scheduler update, with
+optimizer, scheduler, EMA, normalizers, AMP, RNG and cumulative time. A segment
+stops at that boundary when there is insufficient time for another epoch. If an
+unexpected kill interrupts an epoch, recovery replays from the last committed
+complete epoch; the failed allocation still counts against the budget.
+
+Every completed epoch retains `epochNNNN/resume.pt` and `epochNNNN/ema.pt`.
+`progress.json` publishes the newest complete pair and independently tracks the
+lowest validation force MAE across all segments. Upstream `best_checkpoint.pt`
+remains available for provenance but is not trusted for selection. Scientific
+stops remain the LR floor, 2,000 epochs, or seven days of training; exhausting a
+smaller allocation is labeled `budget_exhausted`, not convergence. All retained
+epochs also permit later training-versus-stability analysis without choosing a
+baseline on the basis of its failure time.
+
+Preparation checks the source/config/scale hashes, uses the already-validated
+original-MD17 files, and records environment packages. The threshold summary uses
+the **9,499 effective upstream training records** (the release's off-by-one loader
+behavior is preserved), reports maximum and 99.9th percentiles of per-frame maximum
+and individual-bond deviations, and records the maximizing frame/bond. The rule is
+still maximum + 0.05 Å. A trigger at or above 0.5 Å is explicitly flagged, not
+silently clipped. Its numerical value will be computed in the CPU preparation
+phase; the original-MD17 training arrays are not present in the local workspace.
+
+Evaluation is a separate command, one predeclared trajectory at a time:
+
+```bash
+# After training; repeat with --index 1, 2, 3, 4 for the other declared starts.
+/opt/anaconda3/envs/modal-env/bin/python -m modal run --detach \
+  cloud/modal/fane_training.py::evaluate --index 0
+```
+
+This freezes the selected EMA checkpoint for the five-run set, uses each start's
+own notebook topology and full-MD17 reference means, and runs up to 300 ps. It
+retains the 100-step saved-frame metric. A second observer records every step:
+50 preceding steps plus the trigger (25 fs plus the trigger frame), with positions,
+velocities (ASE time units), momenta, energy, forces, maximum force norm and signed
+bond projection. Positive `(F_i-F_j)·rhat_ij` means inward for a stretched bond.
+It saves the first training-threshold event and first every-step 0.5 Å event
+separately. Neither changes the paper metric or the stopping criterion. A terminal
+window is saved on completion/guard/error; if integration itself throws, that
+window contains the last successfully observed steps, not an invented failed state.
+
+Validation uses the actual pinned trainer's train/save/load/update_best methods on
+a tiny CPU model. Uninterrupted versus segmented execution matches weights,
+optimizer, scheduler, EMA and RNG exactly; worsening validation does not overwrite
+our selected best. A local ASE test runs the pinned Nosé–Hoover integrator with and
+without recording and checks identical positions, momenta, thermostat state and
+calculator-call counts. **This verifies continuation logic and recording behavior,
+not a newly executed GemNet GPU resume or a remotely built full-run image.**
 
 ## Configs and execution stack
 
@@ -75,20 +169,21 @@ with all three released splits. The capped diagnostic uses full-trajectory bond 
 `normalize_labels: false` is intentional: upstream still subtracts training mean
 energy but uses unit scale for energy and force. Do not disable mean subtraction.
 
-Training output root: `/vol/results/reproduce/fane_gemnet_t_naphthalene`.
-With identifier `seed0`, the expected model directory is
-`md17-naphthalene_10k_gemnet_t_seed0/`. Evaluate upstream **EMA**
-`checkpoints/best_checkpoint.pt`; do not substitute our matched raw
-`best_training_checkpoint.pt`. Model seed 0 is the upstream CLI default, not a
+Training output root: `/vol/results/reproduce/fane_gemnet_t_naphthalene/full_seed0`.
+With identifier `seed0`, the model directory is
+`md17-naphthalene_10k_gemnet_t_seed0/`. Evaluate the **EMA** path selected by
+`progress.json` under `best.ema`; the paired raw checkpoint is retained separately
+for continuation. Model seed 0 is the upstream CLI default, not a
 verified seed for the published table checkpoint. We did not find that exact
 checkpoint in the authors' public repository listing.
 The filename does not establish best validation selection: the released trainer's
 `update_best` condition also saves when MAE worsens. See the November 26 audit
 below; do not silently change this behavior in a claimed upstream reproduction.
 
-## Future commands — do not run until separately authorized
+## Underlying upstream command (reference only)
 
-These commands assume a prepared upstream environment/data and that this repository
+Use the full-run launcher above for bounded execution. These reference commands
+assume a prepared upstream environment/data and that this repository
 is mounted at `/root/repo`. Run from the pinned upstream MDsim checkout so the
 GemNet scale-file path resolves. They are not wired into an automatic launcher.
 
@@ -425,8 +520,9 @@ GemNet-T/naphthalene training epoch, model seed, selected weights, or five MD
 initial states. We have not changed the training configs to guess which source
 snapshot matches the authors' run.
 
-**Next step:** request the authors' evaluation checkpoint plus resolved training
-config, scale factors, code/environment revision and per-trajectory provenance.
+An authors' evaluation checkpoint plus resolved training config, scale factors,
+code/environment revision and per-trajectory provenance would further resolve
+historical details, but an author reply is not a prerequisite for the prepared run.
 The paper still supports the project premise as a published observation; our
 one-epoch, one-trajectory diagnostic remains an unmatched test and has not
 demonstrated a margin-loss stability benefit. No new training, MD, cloud task or

@@ -61,6 +61,7 @@ def reference(molecule, atoms):
 def run(molecule, model_dir, out, seed, init_idx, max_ps=300., weights=None):
     import numpy as np
     import torch
+    import yaml
     from ase import units
     from mdsim.datasets.lmdb_dataset import LmdbDataset
     from mdsim.md.ase_utils import OCPCalculator, Simulator, data_to_atoms
@@ -86,7 +87,9 @@ def run(molecule, model_dir, out, seed, init_idx, max_ps=300., weights=None):
     # Preserve upstream order: seed_everywhere -> calculator/model seed -> velocity initialization.
     seed_everywhere(seed)
     checkpoint = model_dir / 'checkpoints/best_checkpoint.pt'
-    calculator = OCPCalculator(config_yml=str(model_dir / 'checkpoints/config.yml'),
+    calculator_config = yaml.safe_load((model_dir / 'checkpoints/config.yml').read_text())
+    calculator_config['run_dir'] = str(out / 'calculator')
+    calculator = OCPCalculator(config_yml=calculator_config,
                                checkpoint=str(checkpoint), test_data_src=str(test))
     if not calculator.config['model'].get('use_pbc', True):
         # MDsim 7678721 (2024) wraps positions into the 30 Å cell before graph construction; a
@@ -110,8 +113,10 @@ def run(molecule, model_dir, out, seed, init_idx, max_ps=300., weights=None):
         assert not unexpected and {k.removeprefix('module.') for k in missing} <= {'atomic_mass'}, (missing, unexpected)
         calculator.trainer.ema = None  # predict() would otherwise swap the EMA weights back in
     atoms.calc = calculator
-    start_force_mae = float(np.abs(atoms.get_forces() - sample.force.numpy()).mean())
+    start_forces = atoms.get_forces()
+    start_force_mae = float(np.abs(start_forces - sample.force.numpy()).mean())
     assert start_force_mae < 0.25, f'force MAE {start_force_mae:.3f} eV/A on the starting frame: model not loaded correctly'
+    np.save(out / 'start_forces.npy', start_forces)
     integrator = NoseHoover(atoms, timestep=0.5 * units.fs, temperature=500. * units.kB, ttime=20.)
     simulator = Simulator(atoms, integrator, 500., save_dir=out, save_frequency=SAVE_EVERY)
     evaluated = weights or checkpoint

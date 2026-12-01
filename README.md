@@ -23,6 +23,19 @@ bond-restoring force hinge. See [docs/design_notes.md](docs/design_notes.md).
 Current experiments, fixes, run IDs, and next steps are maintained in
 [the ongoing experiment log](docs/experiment_log.md).
 
+The original-MD17 GemNet-T/naphthalene [resumable baseline launcher](docs/fane_reproduction.md#full-run-launcher-prepared-november-26)
+and pre-failure diagnostics are prepared and locally tested. Full baseline training
+started November 26 and was paused at the user's request November 29 after 61.68
+training hours. Best validation force MAE: 1.626 meV/Å; checkpoint backed up and
+verified. Full-baseline evaluation has not started; see the experiment log.
+
+Matching [GemNet-T aspirin pretraining](docs/fane_aspirin_pretraining.md) finished
+its overnight extension December 1 after 122 epochs / 33.96 total training hours.
+Best validation force MAE: 5.080 meV/Å; final raw/EMA checkpoints were backed up
+and verified. Native LR reductions occurred at epochs 66, 86 and 121. The initial
+24-hour allocation and additional 12-hour allocation both stopped within their
+caps; the training app is stopped with zero tasks.
+
 | Piece | State |
 |---|---|
 | Margin loss, localized variant, CRMSE term + ULA step | implemented, unit-tested |

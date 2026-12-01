@@ -189,3 +189,26 @@ def test_used_by_positions_matches_float32_copies():
     idx = rng.choice(2000, 300, replace=False)
     stored = raw[idx].astype(np.float32).astype(np.float64)  # archives may store float32
     assert np.array_equal(used_by_positions(raw, [stored[:100], stored[100:]]), np.sort(idx))
+
+
+def test_structure_guard_rejects_survival_gain_with_worse_hr():
+    stats = {0.: {**stat(.5, 1.), 'hr_mae': .1},
+             .1: {**stat(.2, 1.), 'hr_mae': .104},
+             1.: {**stat(0., 1.), 'hr_mae': .12}}
+    selected, best, feasible, _ = sw.select_lambda(stats, .05, hr_tol=.05)
+    assert selected == best == .1 and 1. not in feasible
+    stats[1.]['hr_mae'] = None
+    with pytest.raises(ValueError, match='Finite h'):
+        sw.select_lambda(stats, .05, hr_tol=.05)
+
+
+def test_control_final_still_preserves_missing_and_lock_safeguards(tmp_path, monkeypatch):
+    cfg = sw.load_sweep(CONFIG)
+    monkeypatch.setattr(sw, 'out_dir', lambda _: tmp_path)
+    selection = {'selected': {'naphthalene_gemnet_t': 0.}, 'missing': []}
+    (tmp_path / 'selection.json').write_text(json.dumps(selection))
+    assert sw.lock_final(cfg, include_control=True) == selection['selected']
+    selection['selected']['naphthalene_gemnet_t'] = .1
+    (tmp_path / 'selection.json').write_text(json.dumps(selection))
+    with pytest.raises(SystemExit, match='already used'):
+        sw.lock_final(cfg, include_control=True)
