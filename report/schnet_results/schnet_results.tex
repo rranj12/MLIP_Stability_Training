@@ -179,17 +179,56 @@ Combined (repo default)      & best $\lambda$: 26\%~$\to$~19\% (within noise) & 
 \end{itemize}
 
 \section*{6.\ Three fixes tested on aspirin}
-Aspirin only, 3 seeds $\times$ 5 Fu-style simulations each, $\lambda{=}10^{-3}$ (not re-tuned). Goal: find which
-route is worth scaling up, not a final result.
+A quick test to decide which idea is worth scaling up. Aspirin only; every model trained 3 times (3 seeds), and
+each trained model simulated 5 times, so every row below is 15 simulations of up to 300~ps.
+
+\subsection*{6.1\ The problem we are fixing}
 \begin{itemize}
-  \item \textbf{Option 1 --- support-margin.} Same margin loss, but a frame counts as ``failed'' if a bond breaks
-        \emph{or} any atom pair goes more than 0.3~\AA\ outside the range it takes in the training data.
-  \item \textbf{Option 2 --- margin + h(r) term.} Adds StABlE's h(r) loss (Boltzmann gradient estimator) to our
-        margin training, weight 0.3 or 1.
-  \item \textbf{Option 3 --- StABlE after margin.} The authors' StABlE code, unmodified, started from the margin model
-        for 500 epochs: default (learns only once 75\% of its simulations are unstable), always-learn, and a
-        control started from Stage A instead.
+  \item \textbf{Stage A:} Fu et al.'s model, trained the normal way (to predict forces). It breaks quickly in simulation.
+  \item \textbf{$\lambda{=}0$ (control):} Stage A trained a little longer with nothing new added. Shows that more training
+        alone does not help.
+  \item \textbf{Margin (our method):} run simulations, find frames where a \emph{bond broke}, and train the model to
+        give those frames high energy, so that simulations steer away from them. Under Fu's bond test it survives much
+        longer.
+  \item \bad{\textbf{The catch:}} it only learned ``don't break bonds''. The molecule keeps its bonds but twists into
+        unrealistic shapes (e.g.\ a hydrogen folded onto the wrong carbon). Most of its ``survival'' is twisted time.
 \end{itemize}
+Each option below is a different way to also teach the model ``don't twist''.
+
+\subsection*{6.2\ The three fixes}
+\begin{itemize}
+  \item \textbf{Option 1 --- support-margin (1 version).} Same training as Margin; only the definition of a bad frame
+        changes. A frame is also bad if \emph{any} two atoms, bonded or not, get closer or farther apart than ever seen in
+        the real training data (plus a 0.3~\AA\ buffer). Twisting is now punished, not just bond breaking.
+  \item \textbf{Option 2 --- Margin + structure goal (2 versions).} Margin training plus a second goal taken from the
+        StABlE paper: the overall distribution of atom--atom distances, h(r), should match real data.
+        The two versions differ only in how much this second goal counts: weight 0.3 (a little) or 1 (more).
+  \item \textbf{Option 3 --- Margin, then StABlE (3 versions).} Take the finished Margin model and train it further
+        with StABlE's published code, unchanged. StABlE simulates the molecule and corrects the model whenever its
+        h(r) drifts from real data.
+        \begin{itemize}
+          \item \emph{StABlE after margin:} StABlE as published. It only learns once 75\% of its simulations are unstable.
+                Our Margin model rarely breaks, so StABlE sat idle most of the time (it learned in only the last
+                $\sim$60 of 500 rounds).
+          \item \emph{StABlE, always-learn:} the same, with StABlE's own setting switched so it learns every round.
+          \item \emph{StABlE from Stage A (control):} StABlE started from Fu's model instead of ours. Tells us whether
+                starting from Margin matters.
+        \end{itemize}
+\end{itemize}
+
+\subsection*{6.3\ How we score each model}
+\begin{itemize}
+  \item \textbf{Force error} (lower = better): how accurate the model is on real data.
+  \item \textbf{Bond rule} (higher = better): Fu et al.'s survival test --- time until a bond stretches more than
+        0.5~\AA. Mean time, and how many of the 15 simulations reached the full 300~ps.
+  \item \textbf{Strict check} (higher = better): our tougher survival test --- time until \emph{any} atom pair is more
+        than 0.5~\AA\ outside its real-data range. Catches twisting.
+  \item \textbf{Hidden distortion} (lower = better): share of the bond-rule ``survival'' time that was already twisted.
+  \item \textbf{h(r) error} (lower = better): how well the molecule's overall structure matches real data.
+        ``0--10~ps'' is the first 10~ps only; it is about equal for every model, so the differences build up over time.
+\end{itemize}
+
+\subsection*{6.4\ Results}
 \begin{center}
 \begin{tabular}{lcccccc}
 \toprule
@@ -197,67 +236,79 @@ route is worth scaling up, not a final result.
 \cmidrule(lr){6-7}
 Model & (meV/\AA) & mean (ps), reach 300 & median (ps) & distortion & all & 0--10~ps \\
 \midrule
+\multicolumn{7}{l}{\emph{Starting points}} \\
 Stage A                 & 36.8$^\ddagger$ & 61, 0/15   & 21 & 44\% & 0.06 & 0.08 \\
 $\lambda{=}0$ (control) & 36.7 & 48, 0/15   & 41 & 22\% & 0.06 & 0.09 \\
 Margin                  & 38.1 & 221, 9/15  & 36 & \bad{83\%} & 0.09 & 0.08 \\
-\textbf{1: support-margin} & 37.6$^*$ & 190, 6/15 & \good{\textbf{90}} & \good{\textbf{40\%}} & \good{\textbf{0.04}} & 0.09 \\
-2: + h(r), weight 0.3   & 37.9 & 220, 7/15  & 41 & 78\% & 0.06 & 0.08 \\
-2: + h(r), weight 1     & 38.1 & 202, 6/15  & 31 & 77\% & 0.09 & 0.08 \\
-3: StABlE after margin  & \bad{51.4}$^\S$ & 257, 11/15 & 91 & 64\% & 0.04 & 0.09 \\
-3: StABlE, always-learn & \bad{49.6}$^\S$ & 260, 11/15 & \good{\textbf{118}} & \good{38\%} & 0.04 & 0.08 \\
-3: StABlE from Stage A  & \bad{63.5}$^\S$ & 215, 10/15 & 34 & 62\% & 0.04 & 0.08 \\
+\midrule
+\multicolumn{7}{l}{\emph{Option 1: change what counts as bad}} \\
+\textbf{Support-margin} & 37.6$^*$ & 190, 6/15 & \good{\textbf{90}} & \good{\textbf{40\%}} & \good{\textbf{0.04}} & 0.09 \\
+\midrule
+\multicolumn{7}{l}{\emph{Option 2: Margin + h(r) goal}} \\
+weight 0.3              & 37.9 & 220, 7/15  & 41 & 78\% & 0.06 & 0.08 \\
+weight 1                & 38.1 & 202, 6/15  & 31 & 77\% & 0.09 & 0.08 \\
+\midrule
+\multicolumn{7}{l}{\emph{Option 3: Margin, then StABlE}} \\
+StABlE after margin     & \bad{51.4}$^\S$ & 257, 11/15 & 91 & 64\% & 0.04 & 0.09 \\
+StABlE, always-learn    & \bad{49.6}$^\S$ & 260, 11/15 & \good{\textbf{118}} & \good{38\%} & 0.04 & 0.08 \\
+StABlE from Stage A     & \bad{63.5}$^\S$ & 215, 10/15 & 34 & 62\% & 0.04 & 0.08 \\
 \bottomrule
 \end{tabular}
 \end{center}
-{\small Hidden distortion = share of the bond-rule ``stable'' time in which the strict check has already failed.
-h(r): mean over simulations, stable part only. $^*$2 seeds (seed-2 tune evaluation missing). $^\S$StABlE's own validation log at the end of training (start: 37--39). $^\ddagger$test frames (Section 1); other force errors on tune frames.}
+{\small $^\ddagger$Measured on test frames (Section 1); other force errors on held-out tuning frames.
+$^*$2 of 3 seeds (one evaluation missing). $^\S$StABlE's own log at the end of training; these models started at 37--39.}
 
 \begin{center}
 \includegraphics[width=\linewidth]{figures/options.pdf}
 \end{center}
+{\small Left: each dot is one simulation. Faded circles = Fu's bond rule, solid squares = our strict check, bar = median.
+A big gap between circles and squares means the model ``survives'' the bond rule while already twisted.
+Right: hidden distortion for each model.}
 
 \begin{itemize}
-  \item \good{\textbf{Option 1 works.}} The molecule stays physical $\sim$2.5$\times$ longer under the strict check
-        (median 90 vs 36~ps), hidden distortion drops from 83\% to 40\%, and h(r) error halves (0.04 vs 0.09),
-        at no cost in force error. Bond-rule time drops a bit (190 vs 221~ps): the margin model's extra bond-rule
-        time was mostly distorted time.
-  \item The gain holds at every strict margin, including one looser than it trained on:
-        median 79/90/135~ps vs.\ margin 31/36/44~ps at 0.3/0.5/1.0~\AA.
-  \item \textbf{Why h(r) improves.} Splitting the h(r) error by distance (pooled curves): bonds are right in both
-        models ($<$1.7~\AA: 0.007 vs 0.004). The margin model's error is in molecular \emph{shape} --- atoms two bonds
-        apart (0.018 vs 0.003) and far pairs (0.044 vs 0.013). It almost never creates impossible distances
-        ($<$0.01\% of pairs outside the reference range); it spends too long in rare, distorted shapes.
-        Penalizing the first steps of a drift keeps the model in normal shapes.
-  \item \bad{\textbf{Option 2 does nothing measurable.}} Every number is within noise of the plain margin model.
-        The h(r) loss barely moves during training (0.17--0.21) and its weight is small next to the margin term.
-  \item \textbf{Option 3 (StABlE) works about as well as Option 1, at a price.} Strict-check median 91--118~ps and
-        h(r) 0.04, statistically tied with Option 1 (always-learn vs Option 1: strict check $p{=}0.38$,
-        h(r) $p{=}0.23$). But force error rises $\sim$30\% (38~$\to$~50~meV/\AA), and each model costs 4--6 extra
-        GPU-hours of simulation.
-  \item \textbf{StABlE needs the margin start.} Started from Stage A, StABlE fixes h(r) (its training target) but not
-        the strict check (34~ps, same as the margin model). Started from the margin model, the strict check also improves.
-        So the margin loss and StABlE fix different things.
-  \item h(r) breakdown for Option 3 matches Option 1: the gain is in shape (pairs beyond 1.7~\AA), not bonds.
-  \item \textbf{What is new vs.\ StABlE.} StABlE corrects the model's \emph{average} structure with ensemble
-        gradients and costly simulations. Option 1 targets the specific bad shapes the model visits, with a rule
-        read off the training data: no extra reference calculations, no ensemble gradient. Together with the
-        hidden-distortion metric (showing bond-only training games the detector), this is our contribution.
+  \item \good{\textbf{Option 1 works.}} The molecule stays realistic $\sim$2.5$\times$ longer under the strict check
+        (median 36~$\to$~90~ps), twisted time drops from 83\% to 40\%, and h(r) error halves (0.09~$\to$~0.04), with no
+        loss in force accuracy. Its bond-rule time is slightly lower (190 vs 221~ps, within noise): Margin's extra
+        bond-rule time was mostly twisted time.
+  \item \bad{\textbf{Option 2 does nothing measurable.}} Every number is within noise of plain Margin. The extra goal
+        barely changes during training and is small next to the margin term.
+  \item \textbf{Option 3 works about as well as Option 1, at a price.} Strict check 91--118~ps and h(r) 0.04
+        (statistically tied with Option 1). But force error gets $\sim$30\% worse (38~$\to$~50~meV/\AA) and each model
+        needs 4--6 extra GPU-hours of simulation.
+  \item \textbf{StABlE only fixes twisting when it starts from Margin.} Started from Stage A, it fixes h(r) (the thing it
+        trains on) but not the strict check (34~ps, no better than Margin). So Margin and StABlE fix different things.
 \end{itemize}
-\textbf{Verdict: pursue Option 1.} It matches unmodified StABlE on physical stability and structure, keeps the
-original force accuracy, needs no extra simulation budget beyond our margin loop, and is our own method.
-StABlE-after-margin is the strongest baseline to compare against in the paper.
 
-\medskip\noindent\textbf{Caveats.}
+\subsection*{6.5\ Why Option 1 also fixes the overall structure}
+We split the h(r) error by distance. Bond lengths ($<$1.7~\AA) are right in both Margin and Option 1. Margin's extra
+error is all in the molecule's \emph{shape}: atoms two bonds apart (error 0.018 vs 0.003) and far-apart atoms
+(0.044 vs 0.013). Margin almost never produces impossible distances; it just spends too long in rare, twisted shapes.
+Option 1 punishes the first small step of a twist, so the model learns to stay in normal shapes, and the whole
+distance distribution follows.
+
+\subsection*{6.6\ Verdict and what is new}
 \begin{itemize}
-  \item Option 1 trains on a rule close to the strict check (0.3 vs 0.5~\AA), so the strict check is not fully
-        independent; h(r) is the fairer evidence, and it also improved. 0.3~\AA\ was chosen once, not tuned.
-  \item One molecule, $\lambda$ not re-tuned for the new options. p-values (Mann--Whitney, 15 vs 15 runs) treat runs
-        from the same model as independent, so they overstate the evidence.
-  \item For Options 2 and 3, h(r) is the training target, so it is not an independent check; the strict check is.
-  \item Option 2's samples are from the previous cycle's simulations (slightly off-policy; StABlE re-simulates
-        before every update).
-  \item These simulations ran on CPU (baselines on GPU): statistically equivalent, not bit-identical.
-        3 trajectories corrupted by an overlapping earlier job were detected, discarded and rerun.
+  \item \textbf{Pursue Option 1.} It matches StABlE on staying realistic and on structure, keeps the original force
+        accuracy, costs nothing beyond our existing training loop, and is our own method.
+        StABlE-after-margin is the strongest baseline to compare against.
+  \item \textbf{What is new compared with StABlE:} StABlE corrects the model's \emph{average} structure using many
+        extra simulations. Option 1 targets the specific bad shapes the model actually visits, using a rule read straight
+        from the training data. Together with the hidden-distortion measure (which shows that bond-only training mostly
+        learns to pass the test), this is our contribution.
+\end{itemize}
+
+\subsection*{6.7\ Caveats}
+\begin{itemize}
+  \item One molecule; $\lambda{=}10^{-3}$ was not re-tuned for the new options; the 0.3~\AA\ buffer was chosen once, not tuned.
+  \item Option 1 trains on a rule close to the strict check (0.3 vs 0.5~\AA), so the strict check is not a fully
+        independent test for it; h(r) is the fairer evidence, and it also improved. For Options 2 and 3 it is the other
+        way round: h(r) is what they train on, so the strict check is the independent test.
+  \item Significance (Mann--Whitney, 15 vs 15 runs): Option 1 vs Margin, strict check $p{=}0.016$, h(r) $p{=}0.008$.
+        These treat runs from the same trained model as independent, so they overstate the evidence somewhat.
+  \item Option 2 learns from the previous round's simulations (StABlE re-simulates before every update).
+  \item These simulations ran on CPU (baselines on GPU): statistically equivalent, not bit-identical. 3 trajectories
+        damaged by an overlapping job were detected and rerun; 2 StABlE runs were stopped early (106 and 113~ps) by the
+        simulator's temperature guard and count as failures at that time.
 \end{itemize}
 
 \section*{Next steps}
