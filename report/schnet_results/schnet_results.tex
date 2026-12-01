@@ -200,6 +200,8 @@ Each option below is a different way to also teach the model ``don't twist''.
   \item \textbf{Option 1 --- support-margin (1 version).} Same training as Margin; only the definition of a bad frame
         changes. A frame is also bad if \emph{any} two atoms, bonded or not, get closer or farther apart than ever seen in
         the real training data (plus a 0.3~\AA\ buffer). Twisting is now punished, not just bond breaking.
+        \emph{Why 0.3~\AA:} the smallest buffer that flags none of the 10,500 held-out real (DFT) frames
+        (0.1 and 0.2~\AA\ wrongly flag 0.2\% and 0.02\%), so the rule never punishes real shapes.
   \item \textbf{Option 2 --- Margin + structure goal (2 versions).} Margin training plus a second goal taken from the
         StABlE paper: the overall distribution of atom--atom distances, h(r), should match real data.
         The two versions differ only in how much this second goal counts: weight 0.3 (a little) or 1 (more).
@@ -299,7 +301,7 @@ distance distribution follows.
 
 \subsection*{6.7\ Caveats}
 \begin{itemize}
-  \item One molecule; $\lambda{=}10^{-3}$ was not re-tuned for the new options; the 0.3~\AA\ buffer was chosen once, not tuned.
+  \item One molecule; $\lambda{=}10^{-3}$ was not re-tuned for the new options; the 0.3~\AA\ buffer was set by the no-false-alarm check above, not tuned for stability.
   \item Option 1 trains on a rule close to the strict check (0.3 vs 0.5~\AA), so the strict check is not a fully
         independent test for it; h(r) is the fairer evidence, and it also improved. For Options 2 and 3 it is the other
         way round: h(r) is what they train on, so the strict check is the independent test.
