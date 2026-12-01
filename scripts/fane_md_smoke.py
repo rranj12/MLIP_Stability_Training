@@ -16,6 +16,9 @@ REFERENCE = DATA.parent / 'md_smoke_reference.npz'
 RAW_URL = 'https://www.quantum-machine.org/gdml/data/npz/md17_naphthalene.npz'
 SEED, INIT_IDX, MAX_STEPS, SAVE_EVERY = 123, 857, 40000, 100
 DT_PS, THRESHOLD, WALL_STOP_S = 0.0005, 0.5, 1650
+GPU_HARD_CAP_S = 1800
+CHECKPOINT = None  # Full baseline evaluation can select the independently tracked EMA.
+COLLECTION_REFERENCE = None  # Historical pilot behavior stays unchanged.
 
 
 def write_json(path, data):
@@ -110,7 +113,7 @@ def run_md():
     reference = np.load(REFERENCE)
     bonds, means = reference['bonds'], reference['means']
     seed_everywhere(SEED)
-    checkpoint = MODEL / 'checkpoints/best_checkpoint.pt'
+    checkpoint = CHECKPOINT or MODEL / 'checkpoints/best_checkpoint.pt'
     calculator = OCPCalculator(config_yml=str(MODEL / 'checkpoints/config.yml'),
                                checkpoint=str(checkpoint), test_data_src=str(DATA / 'test'))
     dataset = LmdbDataset({'src': str(DATA / 'test')})
@@ -126,8 +129,8 @@ def run_md():
              'checkpoint_sha256': hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
              'requested_seed': SEED, 'calculator_seed': calculator.trainer.config['cmd']['seed'],
              'init_idx': INIT_IDX, 'timestep_fs': 0.5, 'temperature_K': 500., 'ttime': 20.,
-             'max_ps': 20., 'save_every_steps': SAVE_EVERY, 'threshold_A': THRESHOLD,
-             'gpu_hard_cap_s': 1800, 'wall_stop_s': WALL_STOP_S, 'training_updates': 0,
+             'max_ps': MAX_STEPS * DT_PS, 'save_every_steps': SAVE_EVERY, 'threshold_A': THRESHOLD,
+             'gpu_hard_cap_s': GPU_HARD_CAP_S, 'wall_stop_s': WALL_STOP_S, 'training_updates': 0,
              'reference': json.loads(REFERENCE.with_suffix('.json').read_text()),
              'first_failure_ps': None, 'sampled_frames': 0, 'max_observed_deviation_A': 0.}
     previous = [atoms.positions.copy(), 0]
@@ -147,11 +150,17 @@ def run_md():
                      anchor_step=previous[1], failure_step=step, z=atoms.numbers, bonds=bonds, means_A=means)
         previous[:] = [atoms.positions.copy(), step]
         if step % 500 == 0 or state['first_failure_ps'] is not None:
-            print(f"MD {record['ps']:.3f}/20 ps; deviation {deviation:.4f}/0.5 A; "
+            print(f"MD {record['ps']:.3f}/{MAX_STEPS * DT_PS:g} ps; deviation {deviation:.4f}/0.5 A; "
                   f"T {record['temperature_K']:.1f} K; elapsed {time.monotonic()-started:.0f}s", flush=True)
         write_json(OUT / 'progress.json', state)
 
     integrator.attach(observe, interval=SAVE_EVERY)
+    window = None
+    if COLLECTION_REFERENCE is not None:
+        from fane_diagnostics import FailureWindow
+        with np.load(COLLECTION_REFERENCE) as collection:
+            window = FailureWindow(OUT, bonds.T, means, dict(collection))
+        integrator.attach(lambda: window.observe(atoms, integrator.nsteps), interval=1)
     write_json(OUT / 'progress.json', state)
     try:
         for _ in range(MAX_STEPS):
@@ -176,6 +185,11 @@ def run_md():
         raise
     finally:
         simulator.traj.close()
+        if window is not None:
+            window.save('terminal')
+            state['diagnostic_events'] = window.events
+            state['diagnostic_window_steps'] = 50
+            state['diagnostic_note'] = 'Every-step events do not replace the saved-frame paper metric.'
         state.update(md_steps=integrator.nsteps, simulated_ps=integrator.nsteps * DT_PS,
                      elapsed_s=time.monotonic() - started, thermostat_zeta=float(integrator.zeta))
         state['gpu_compute_estimate_usd'] = state['elapsed_s'] * 0.000694
@@ -209,6 +223,16 @@ def audit():
     # The literal notebook loop omits the terminal frame; record its result separately.
     literal_failure = first_failure(values[:-1])
     literal_collapse_ps = (len(records)-1 if literal_failure is None else literal_failure) * 0.05
+    if COLLECTION_REFERENCE is not None:
+        events = json.loads((OUT / 'window_events.json').read_text())
+        for name, event in events.items():
+            with np.load(OUT / f'{name}_window.npz') as window:
+                assert window['step'][-1] == event['step']
+                assert len(window['step']) <= 51
+                np.testing.assert_array_equal(np.diff(window['step']), 1)
+                np.testing.assert_allclose(window['max_force_eV_A'],
+                                           np.linalg.norm(window['forces_eV_A'], axis=-1).max(axis=-1))
+                assert window['positions_A'].shape[1:] == (18, 3)
     report = {'status': 'passed', 'frames': len(values), 'first_bond_failure_ps': failure_ps,
               'last_audited_ps': records[-1]['ps'], 'max_deviation_A': float(values.max()),
               'literal_notebook_collapse_ps': literal_collapse_ps,

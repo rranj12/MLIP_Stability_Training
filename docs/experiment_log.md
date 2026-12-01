@@ -871,3 +871,366 @@ loss**, with a larger diagnostic target margin m so its penalty was active on th
 synthetic pairs. Descent increased U(distorted)−U(anchor); the formula and production
 defaults were not changed. Mixed energy/force-plus-margin updates at lambda 1 showed
 negligible benefit, so this is not evidence of improved MD stability.
+
+## 2026-11-26 — Resumable GemNet baseline and failure diagnostics prepared
+
+User authorized implementation and local verification, explicitly **no training
+launch**. No Modal function, image build, remote preparation, evaluation or training
+was started. The original-MD17 one-epoch pilot and 20 ps trajectory are documented
+in `docs/fane_reproduction.md`; this work did not change those artifacts.
+
+- Added `cloud/modal/fane_training.py` and `scripts/fane_training.py`. The new
+  seed-0 run is isolated under `full_seed0/`. It requires an explicit 2–168-hour
+  allocation, chains 23-hour segments, retains a cumulative reservation ledger,
+  charges interrupted allocations conservatively, and has no automatic retries.
+  Explicit recovery keeps the original budget and rejects stale dispatches.
+- Verified the native trainer writes its checkpoint before validation/scheduling
+  and omits elapsed time. Our adapter leaves the upstream loop intact and saves
+  raw/EMA pairs after scheduling at complete epoch boundaries, adding RNG and
+  elapsed time. Resume never uses the upstream pre-scheduler checkpoint. Each
+  epoch is retained, and the true minimum-validation-force-MAE EMA is selected
+  across segments independently of the buggy upstream `update_best` output.
+- Added training-only threshold calibration: effective upstream training count
+  9,499, maximum, p99.9 of frame maxima and all individual-bond deviations,
+  maximum frame/bond, and headroom to the 0.5 Å evaluation threshold. The rule
+  remains max + 0.05 Å; no clipping or calibration on validation/test frames.
+  Actual original-MD17 threshold computation runs in the future CPU preparation
+  phase because those arrays are on the volume, not this local workspace.
+- Added a separate full-baseline evaluation entrypoint for each of the five
+  predeclared starts, with the selected EMA frozen across the set. It is never
+  started by training. The paper metric still checks saved 100-step frames.
+  Every-step diagnostics save 50 preceding steps plus the trigger, including
+  positions, velocities, momenta, energies, forces, max force, and signed bond
+  projection. Early collection and full-step 0.5 Å events are labeled separately;
+  terminal windows are retained without changing MD integration or termination.
+- Local verification: source/config/scale preflight and Python-3.9 syntax passed;
+  Modal 1.4.2 imports and launch CLI help resolve without server calls. The CPU
+  suite passed **70 tests**, with five SDK tests skipped in that interpreter.
+  All **five SDK orchestration tests passed separately** using mocked subprocess,
+  volume, spawning and termination calls. A subsequent training-count calibration
+  regression also passed (diagnostic suite: four tests). `git diff --check` passed.
+- The actual pinned trainer's train/save/load/update_best methods were exercised
+  on a small CPU model: uninterrupted and segmented runs matched weights,
+  AdamW, scheduler, EMA and RNG exactly, including a worsening-validation case.
+  The pinned Nosé–Hoover integrator was exercised with an ASE harmonic calculator:
+  recording preserved positions, momenta, thermostat state and calculator-call
+  counts exactly. These are local functional tests, **not a new real-GemNet GPU
+  continuation test or remotely built full-run image**.
+
+Launch/recovery/evaluation commands and the remaining paid-launch decision are in
+`docs/fane_reproduction.md`. No scientific training configuration was changed.
+
+## 2026-11-26 — Full GemNet/naphthalene baseline launched (168-hour cap)
+
+User authorized the full training run with the paper's stopping rules and asked
+for monitoring. Deadline interpreted as the end of Friday, December 4, Eastern.
+A full seven-day allowance starting Thursday evening leaves approximately one day
+for subsequent evaluation; no guarantee of convergence or margin-training time.
+
+- Data split confirmed from the authors' checksum-verified 7.28 GB Zenodo release,
+  not a new split: original MD17 naphthalene, stored 9,500 / 500 / 10,000 records.
+  The pinned upstream loader exposes 9,499 / 499 / 9,999. Its off-by-one behavior
+  is preserved. Source preprocessing uses random state 123 for both split calls.
+- First app `ap-0WZ8nAfzsJlU2h8YRvfSzC` failed during CPU container import because
+  the flattened Modal entrypoint lacked the `cloud` namespace package. No GPU
+  training started. Stopped this app and confirmed stopped/zero tasks.
+- Fixed packaging by explicitly mounting the pilot module and training helpers at
+  their import paths. Container-layout import regression plus all six offline SDK
+  tests pass. The scientific config and training adapter were not changed.
+- Successful app: https://modal.com/apps/rishabh12ranjan/main/ap-0jyd3LyQIxiqZC9jjZ6Zfz
+  created 21:30:25 EST. First training call `fc-01M8DDE6YQNGBS1W26JN01FY97`.
+  Exact command: `/opt/anaconda3/envs/modal-env/bin/python -m modal run --detach
+  cloud/modal/fane_training.py::main --budget-hours 168`.
+- Ledger confirms `budget_s: 604800`, `status: running`, first segment reservation
+  `charged_s: 82800`. This is a 23-hour reservation, not elapsed usage or a bill.
+- CPU preparation computed the original-MD17 threshold: max 0.200099380 Å,
+  p99.9 of frame maxima 0.170870301 Å, p99.9 of individual bond deviations
+  0.130491023 Å; auto threshold 0.250099380 Å, below the 0.5 Å evaluation threshold.
+  Uses 9,499 effective training frames and 19 bonds; maximum was training record
+  1996, bond (3,4). No validation/test data enter this calculation.
+- GPU log confirms GemNet-T's 1,891,025 parameters loaded and at least 600 optimizer
+  updates completed with finite losses by 21:31:51 EST. LR remains 0.001 as configured.
+  First-epoch validation and checkpoint verification are not yet available.
+- A read-only local watcher checks volume ledger, epoch progress and log snapshots
+  once per minute. It never launches, retries or stops a job. Local artifacts:
+  `results/reproduce/fane_gemnet_t_naphthalene/full_seed0/` (ignored by Git).
+  Evaluation remains separate and has not been launched.
+
+### First full-run epoch verified
+
+- Completed at **21:46:35 EST**: 9,499 updates, **944.245 s / 15.74 min**.
+  Validation force MAE **16.974538 meV/Å**, energy MAE **0.02066046 eV**.
+  LR remains 0.001. This is a first-epoch result, not convergence or the final test metric.
+- Downloaded `epoch0001/resume.pt` and `epoch0001/ema.pt` while training continued.
+  Independent local CPU audit passed: finite raw/EMA weights and optimizer tensors;
+  all 121 optimizer states at step 9,499; scheduler at epoch 1; elapsed time agrees
+  with continuation metadata; CPU/Python/NumPy and one CUDA RNG state stored;
+  raw/EMA validation metrics agree; saved training-adapter hash matches source.
+- Evidence: local `full_seed0/epoch0001_verification.json`, alongside the downloaded
+  checkpoint pair, progress ledger, threshold summary and current segment log.
+  Epoch 2 is running. The once-per-minute watcher remains read-only.
+
+### Deadline and 24-hour review agreed
+
+- User confirmed the deadline is the end of Friday, December 4, Eastern, and
+  wants time reserved for evaluation, analysis and writing.
+- User chose a **review at 24 hours**, not a hard 24-hour cutoff. Review is due
+  approximately **Friday, November 27, 21:30 EST**. Assess recent validation-force
+  improvements and remaining project time before deciding whether to continue.
+  Native stopping rules and the existing 168-hour ceiling remain unchanged.
+- First six validation-force errors (meV/Å): 16.9745, 11.5963, 10.2990, 8.7245,
+  7.6769, 7.3766. All improved; LR remains 0.001. These are validation results,
+  not the paper's test metric, and do not yet establish simulation stability.
+
+### First automatic GPU continuation verified (November 27 evening)
+
+- Segment 0 completed epoch 85 after 78,908.081 training seconds. The launcher
+  automatically dispatched segment 1, call `fc-01M8FRPXYG7DY7HXYATSESXZBY`.
+  Its log confirms loading `epoch0085/resume.pt` at 19:26:19 EST and continuing
+  optimizer updates beyond step 807,415. No manual training changes were made.
+- Downloaded and inspected that resume checkpoint: all optimizer step counters
+  equal 807,415, finite model weights, scheduler epoch 85, learning rate 0.0008,
+  four non-improving epochs, best validation force MAE 2.949541 meV/Å at epoch 81.
+  Local evidence is `full_seed0/epoch0085_verification.json` and segment logs.
+- First automatic LR reduction occurred after epoch 59 (0.001 to 0.0008);
+  epoch 60 improved validation force MAE from the previous best 3.683219 to
+  3.333580 meV/Å. User later requested another reduction, then explicitly chose
+  to let the existing scheduler decide. Epoch 81 improved and reset patience,
+  so no second reduction had occurred by epoch 85.
+- Budget remains 604,800 seconds. Ledger after dispatch reserves 161,844.188
+  seconds: 79,044.188 charged for the completed segment plus the new 82,800-second
+  reservation. This reservation is not actual elapsed runtime or a bill.
+- The 24-hour review remains November 27 at approximately 21:30 EST; it is a
+  review point, not an automatic stop. Full-baseline MD evaluation has not run.
+
+### 24-hour review (November 27, 21:30 EST)
+
+- Epoch 94 completed after 23.9663 recorded training hours, with new best
+  validation force MAE **2.628707 meV/Å**. The last four values were 2.715500,
+  2.671453, 2.643780 and 2.628707 meV/Å. No simulation-failure result exists yet.
+- Second native LR reduction occurred after epoch 87: 0.0008 to 0.00064.
+  Best validation error improved approximately 10.9% from epoch 81's 2.949541
+  meV/Å over the last roughly three hours. Native stopping criteria are unmet.
+- Saved a complete 94-epoch history and review plot locally:
+  `full_seed0/validation_history.json`, `validation_history.csv`, and
+  `training_review_24h.png`. The plot shows validation error, not test error.
+- Presented the agreed review and recommended another six hours followed by
+  review, with stopping and retaining the best checkpoint as the alternative.
+  Decision is pending; training continues under its previously authorized cap.
+
+### Review decision: two more hours
+
+- At November 27, approximately 22:38 EST, user chose "a couple more hours"
+  and clarified that they were considering a smaller learning rate. Agreed to
+  review again around **November 28, 00:40 EST**, roughly 27 hours after launch.
+- Current best validation force MAE is 2.619653 meV/Å (epoch 96); epoch 98 is
+  complete and the live learning rate is 0.00064. Retain the native scheduler;
+  its next reduction is to 0.000512 if the plateau persists. No manual override
+  or new training launch was made, and the original budget ceiling is unchanged.
+
+### Training paused; best checkpoint preserved (November 29, 11:14 EST)
+
+- User explicitly requested pausing training, saving the best checkpoint, and
+  withholding all evaluation. Stopped app `ap-0jyd3LyQIxiqZC9jjZ6Zfz`; Modal
+  confirmed state `stopped` with zero tasks at 11:14:08 EST. No tests or MD
+  evaluation were launched.
+- Final published progress is epoch 261, step 2,479,239, after 222,061.483
+  training seconds (61.6837 hours). Best validation force MAE is **1.626182
+  meV/Å**, selected at epoch 260. Learning rate is 0.0001073741824 after ten
+  native scheduler reductions; no manual rate changes occurred.
+- Both epoch 260 raw/resume and EMA checkpoints, plus the latest epoch 261
+  resume checkpoint, remain on volume `mlipstab` and were downloaded to
+  `results/reproduce/fane_gemnet_t_naphthalene/full_seed0/`. Verified finite
+  weights and optimizer tensors, all 121 optimizer step counters, scheduler
+  epochs, RNG state, provenance identity, and best-checkpoint metric agreement.
+  SHA-256 checksums and details are in `full_seed0/pause_verification.json`.
+- Recorded the remote budget ledger as `paused` with reason
+  `user_requested_pause_before_evaluation`. Preserved the 604,800-second cap,
+  `next_segment=3`, and conservative charged reservation 241,266.686 seconds;
+  this reservation is not actual runtime or billing. Resuming requires an
+  explicit action and retains that original cumulative budget. An incomplete
+  epoch at cancellation is discarded; continuation uses complete epoch 261.
+- This is a time-limited baseline using the authors' recipe, not a run that
+  reached their stopping conditions. Test-set error and stability remain
+  unmeasured. No training or evaluation should restart without user direction.
+
+### GemNet-T aspirin recipe prepared (November 29)
+
+- User requested aspirin pretraining with the same paper recipe as naphthalene.
+  Added `configs/reproduce/fane_gemnet_t_aspirin/train.yml`; only the molecule
+  differs from the naphthalene YAML. Verified model and optimizer/scheduler
+  against pinned upstream MDsim, with the existing paper cap of 2,000 epochs.
+- Extended the resumable launcher with `--molecule aspirin`, isolated output,
+  CPU data preparation from the checksum-verified authors' original-MD17 release,
+  and molecule-preserving continuation. The core continuation script is unchanged.
+- Nine offline launcher tests and four pinned-trainer continuation tests passed.
+  Local modern Torch needed `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1` to read its own
+  generated test checkpoints with the pinned Torch 1.11 loading semantics.
+- Aspirin data was absent from the remote original-MD17 location when inspected.
+  Download, remote data validation and first GPU epoch remain pending launch.
+  No aspirin compute allocation has been chosen; no training or evaluation was
+  launched. Naphthalene remains paused. See `docs/fane_aspirin_pretraining.md`.
+
+### Aspirin launch authorized and dispatched (November 29, evening EST)
+
+- User authorized launching GemNet-T aspirin in the existing Modal workspace,
+  chose approximately 24 hours, and requested checks after every epoch with brief
+  updates. Use the native paper scheduler; no discretionary LR overrides.
+- Dispatched `cloud/modal/fane_training.py::main --molecule aspirin --budget-hours 24`.
+  App: `ap-oy1DGMGZlthmBpLUkZNT3F`, workspace `rishabh12ranjan`, volume `mlipstab`.
+  CPU archive preparation is underway. GPU training has not yet been verified.
+- Local read-only watcher polls every 60 seconds, records all completed-epoch
+  validation MAEs/LRs, validation loss and mean logged training loss, and reports
+  new epochs, LR changes and failures. Logs are under the ignored aspirin
+  `full_seed0` directory. Naphthalene remains paused; no MD evaluation is launched.
+
+### Aspirin data verified; GPU updates running (November 29, 22:53 EST)
+
+- Full authors' archive MD5 matched. Aspirin composition, finite coordinates/labels,
+  LMDB/NPZ sample agreement, and all stored/effective split counts passed.
+- GPU call `fc-01M8N9A4YFXCGZ2PFXHNK15C5K` is running; first logged optimizer
+  update at step 200 has finite metrics and LR 0.001. No complete validation
+  epoch yet. Budget is 86,400 seconds; the initial 82,800-second reservation is
+  conservative accounting, not actual elapsed time or a charge already incurred.
+
+### Aspirin first epoch verified (November 29, approximately 23:09 EST)
+
+- Epoch 1 completed after 997.124 seconds (16.62 minutes), 9,499 updates.
+  Validation force MAE: 34.203178 meV/Å; energy MAE: 0.02215368 eV;
+  validation weighted loss: 68.3898. LR remains 0.001.
+- Raw/resume and EMA checkpoints downloaded and verified: finite weights and
+  optimizer tensors; all 121 optimizer states at step 9,499; scheduler at epoch 1
+  with factor 0.8/patience 5 and zero bad epochs; Python/NumPy/Torch/CUDA RNG state,
+  cumulative elapsed time and matching continuation-code identity present.
+- Verification and SHA256s: local ignored `full_seed0/epoch0001_verification.json`.
+  Epoch 2 is running. Training and native scheduling continue remotely even if
+  the laptop sleeps; local monitoring/chat updates may pause until it returns.
+
+### Aspirin first ten epochs (November 30, approximately 01:33 EST)
+
+- All ten validation force MAEs improved: 34.2032, 25.0083, 21.5134, 18.6401,
+  17.0044, 15.9718, 15.1597, 14.1866, 13.6343, 13.4060 meV/Å.
+- Epoch 10 completed after 9,649.279 seconds (2.6804 training hours).
+  Validation weighted loss is 26.8678; mean logged training loss is 72.4574.
+  The loss curves remain downward, with no nonfinite metrics detected.
+- Native LR remains 0.001; there have been no scheduler reductions or manual
+  overrides. The run continues within its 24-hour cumulative cap.
+- Read-only monitoring retains JSON/CSV history and `training_curves.png` under
+  the local ignored aspirin `full_seed0` directory. These are validation results,
+  not test-set results. The paper's aspirin GemNet-T test reference is 3.3 meV/Å
+  (revised PDF Table 3, page 8); its final combined training loss is not reported.
+
+### Aspirin twenty-epoch review (November 30, approximately 04:01 EST)
+
+- Epoch 20 completed after 18,512.943 training seconds (5.1425 hours), with new
+  best validation force MAE 10.513594 meV/Å and validation weighted loss 21.0716.
+  Mean logged training loss is 56.1106; both loss curves continue downward.
+- Every completed validation so far has improved. Epoch 18 was nearly flat
+  (10.9675 to 10.9576 meV/Å), but still exceeded the native relative-improvement
+  threshold; subsequent epochs improved again. LR remains 0.001, with no manual
+  overrides or native reductions. No nonfinite metrics have been detected.
+- Training remains active under the 24-hour cap; best/latest checkpoint paths
+  are published in the remote progress ledger. No test-set or MD evaluation ran.
+
+### Aspirin forty-epoch review (November 30, morning EST)
+
+- Epoch 40 completed after 36,975.172 training seconds (10.2709 hours).
+  Best validation force MAE is 8.500006 meV/Å at epoch 39; epoch 40 is
+  8.610241 meV/Å. The best checkpoint pointer correctly remains at epoch 39.
+- Validation weighted loss is 17.2220; mean logged training loss is 45.3255.
+  Both curves continue downward overall, with small validation fluctuations.
+  No nonfinite metrics are present. LR remains 0.001, with one consecutive
+  non-improving epoch and no manual overrides or scheduler reductions.
+- Local connectivity interrupted monitoring during travel; remote training
+  continued and the watcher recovered all completed epoch records through 40.
+  The 24-hour cap is unchanged.
+
+### Aspirin first scheduled LR reduction (November 30, afternoon EST)
+
+- Epochs 61–66 did not beat epoch 60's 7.577309 meV/Å validation force MAE.
+  The native ReduceLROnPlateau scheduler reduced LR from 0.001 to 0.0008
+  after epoch 66, exactly matching factor 0.8 and patience 5. No manual
+  override was applied.
+- The next validation improved to 6.935758 meV/Å at epoch 67; the best through
+  epoch 72 is 6.598236 meV/Å at epoch 71. Epoch 72 is 6.626798 meV/Å,
+  with validation weighted loss 13.2832 and mean logged training loss 31.6809.
+  Both losses dropped after the LR reduction; no nonfinite metrics are present.
+- Epoch 72 completed after 65,957.874 training seconds (18.3216 hours).
+  Monitoring recovered intervening records following local connectivity gaps;
+  remote training and checkpointing continued under the unchanged 24-hour cap.
+
+### Aspirin allocation completed and verified (November 30, 21:49 EST)
+
+- Finished 90 epochs / 854,910 updates, with final and best validation force MAE
+  5.764916 meV/Å. Validation energy MAE is 0.00549537 eV; weighted validation
+  loss is 11.5446 and mean logged training loss is 25.2213. No test/MD evaluation
+  was launched. The curves show further improvement after both LR reductions.
+- Native scheduler reductions occurred after epochs 66 and 86, to 0.0008 and
+  0.00064 respectively. Both followed six non-improving validations. Replaying
+  all 90 metrics reproduces every logged LR; final scheduler bad-epoch count is 0.
+- Segment 1 resumed from epoch 87 with full state. Final accounting is
+  82,850.989 seconds / 23.0142 hours against the 24-hour cap; actual recorded
+  training is 82,579.234 seconds / 22.9387 hours. The remaining 3,549 seconds
+  cannot satisfy the conservative next-epoch allowance plus overhead, so status
+  is `budget_exhausted`. Modal app is stopped with zero tasks.
+- Downloaded epoch 90 raw/resume and EMA checkpoints and verified finite model,
+  EMA and optimizer tensors, all 121 optimizer states at update 854,910,
+  scheduler epoch/settings, RNG state, metrics, elapsed time and code identity.
+  Verification and SHA256s are in local `full_seed0/final_verification.json`.
+- Consolidated both remote segment logs into complete 90-epoch JSON/CSV history
+  and refreshed the loss plot. This recovers epoch 87, which the live watcher
+  missed in its history when the current-segment pointer advanced between polls;
+  epoch 87 was reviewed directly from the progress ledger during monitoring.
+
+### Aspirin 12-hour extension authorized (November 30, 20:13 PST)
+
+- User requested 12 more overnight hours. Added an explicit extension entrypoint
+  that accepts only a budget-exhausted run at the specified epoch, verifies the
+  unchanged source/config identity and checkpoint presence, and audits the budget
+  change. The shared trainer and scientific settings remain unchanged.
+- Added 43,200 seconds to the previously accounted 82,850.989 seconds, for a new
+  cumulative cap of 126,050.989 seconds. Unused reserve from the first allocation
+  is not added on top. The complete-epoch safety allowance still applies.
+- Eleven offline launcher tests passed, covering extension accounting, unchanged
+  checkpoint metadata, duplicate extension rejection, epoch/identity mismatch,
+  missing checkpoint, and cumulative-cap enforcement.
+- Dispatched extension app `ap-fSyK8No6aXyXTmYgVsWnKW`, call
+  `fc-01M8QWXVB4AANQ9HQTPDHEVPJS`, in workspace `rishabh12ranjan`, from epoch 90
+  at LR 0.00064. Remote budget status is running; GPU updates resumed at
+  approximately 20:14 PST with finite loss and the expected LR/step count.
+- Restarted the read-only epoch watcher with existing history retained and
+  completed-segment tail recovery, addressing the prior epoch-87 polling gap.
+
+### Aspirin extension reaches epoch 100 (December 1, approximately 00:02 PST)
+
+- All ten resumed epochs (91–100) improved validation force MAE. Epoch 100 is
+  a new best at 5.492010 meV/Å, versus 5.764916 at the start of the extension.
+  Validation weighted loss is 10.9874; mean logged training loss is 24.7745.
+- Additional recorded training is 13,710.538 seconds (3.8085 hours), with
+  cumulative training 96,289.772 seconds. LR remains 0.00064 with no plateau
+  reduction or manual override during the extension so far.
+- Complete epoch history and the loss plot are refreshed locally. The run is
+  still active within the authorized additional 12-hour allocation.
+
+### Aspirin overnight extension completed (December 1, 07:16 PST)
+
+- Finished at epoch 122 / 1,158,878 updates with a new best validation force MAE
+  5.080220 meV/Å, 11.88% below epoch 90's 5.764916. Final validation energy MAE
+  is 0.00697880 eV; weighted loss is 10.1801, with mean logged training loss
+  20.2979. These are validation metrics; no test/MD evaluation was launched here.
+- Epochs 116–121 did not beat epoch 115's 5.325806 meV/Å. The native scheduler
+  reduced LR from 0.00064 to 0.000512 after epoch 121; epoch 122 then improved
+  sharply. Replaying all 122 epoch metrics reproduces every recorded LR and the
+  final zero bad-epoch count. No manual LR overrides were applied.
+- Added 32 epochs / 39,659.326 training seconds (11.0165 hours), for cumulative
+  training of 122,238.560 seconds (33.9552 hours). Extension accounting used
+  11.0557 of the 12 authorized hours. Total accounted time is 122,651.559 seconds
+  against the extended 126,050.989-second cap. The remaining 3,399 seconds are
+  below the conservative next-epoch allowance plus overhead; `budget_exhausted`.
+- App `ap-fSyK8No6aXyXTmYgVsWnKW` is stopped with zero tasks. Downloaded epoch
+  122 raw/resume and EMA checkpoints; verified finite tensors, all 121 optimizer
+  states at update 1,158,878, scheduler settings/state, RNG, metrics, elapsed
+  time and unchanged trainer identity. SHA256s and verification are in local
+  `full_seed0/extension_final_verification.json`.
+- Complete 122-epoch JSON/CSV history and the loss plot are refreshed locally.
+  Both checkpoints remain in the same `mlipstab` volume and aspirin run directory.

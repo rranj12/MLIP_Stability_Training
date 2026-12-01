@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "third_party/StABlE-Training"))
 
 from mlipstab.config import load_config  # noqa: E402
 from mlipstab.data.bonds import frame_chunks, pairwise_distances  # noqa: E402
-from mlipstab.detect import bond_deviation, nonbonded_collision  # noqa: E402
+from mlipstab.detect import bond_deviation, nonbonded_collision, out_of_support, pair_range  # noqa: E402
 from mlipstab.eval.observables import dihedral, free_energy_profile  # noqa: E402
 from mlipstab.eval.stability import first_failure_time, kaplan_meier, median_survival  # noqa: E402
 from mlipstab.mdsim_backend import MDSimBackend  # noqa: E402
@@ -49,6 +49,27 @@ def survival(times, observed, length_ps):
         if t <= length_ps:
             out[f"frac_stable_{t}ps"] = float((times >= t).mean())
     return out
+
+
+def support_failures(traj, reference, margin):
+    """Pair distortions for selection, with ranges fitted only on the configured reference split."""
+    lo, hi = pair_range(reference.cpu())
+    return torch.cat([out_of_support(c, lo, hi, margin) for c in traj.split(100)]).numpy()
+
+
+def event_failure_times(events, n_replicas, timestep_fs):
+    times = np.full(n_replicas, np.inf)
+    for event in events or []:
+        ids = np.asarray(event["replicas"])
+        times[ids] = np.minimum(times[ids], event["step"] * timestep_fs / 1000)
+    return times
+
+
+def first_failure_with_events(bad, dt_ps, event_times):
+    times, observed = first_failure_time(bad, dt_ps)
+    # Frame zero is included, so the last observed time is (T - 1) * dt.
+    times = np.minimum(times, (len(bad) - 1) * dt_ps)
+    return np.minimum(times, event_times), observed | np.isfinite(event_times)
 
 
 def nve_drift(backend, x0, sim, nve):
@@ -110,7 +131,16 @@ def main():
     every = int(round(sim["save_every_fs"] / sim["timestep_fs"]))
     n_steps = int(round(sim["length_ps"] * 1000 / sim["timestep_fs"]))
     x0 = backend.frames(cfg["data"]["start_split"])[:sim["n_replicas"]]
-    traj, _ = backend.langevin(x0, n_steps, every, failed_fn, sim, stop_frac=1.0, store_device="cpu")
+    recorder = None
+    if sim.get("guard_before_force"):
+        from mlipstab.rollout_log import RolloutRecorder
+        recorder = RolloutRecorder(out / "rollout", sim["timestep_fs"], n_steps, every, interval_s=60)
+    traj, _ = backend.langevin(x0, n_steps, every, failed_fn, sim, stop_frac=1.0,
+                               store_device="cpu", progress_fn=recorder)
+    event_times = event_failure_times(backend.last_rollout_events, len(x0), sim["timestep_fs"])
+    if sim.get("guard_before_force"):
+        torch.save(backend.last_rollout_events, out / "failure_events.pt")
+        metrics["bond_check_every_fs"] = sim["timestep_fs"]
 
     # 3-4. first-failure times. The run stops early once every replica has failed, so
     # survivors are censored at length_ps only if the run went the full length.
@@ -121,19 +151,30 @@ def main():
     chunks = traj.split(max(1, 2 ** 25 // (traj.shape[1] * len(nb_pairs))))
     bad_bond = torch.cat([(bond_deviation(c, bonds, b0) > crit["bond_threshold"])
                           | ~torch.isfinite(c).all(dim=(2, 3)) for c in chunks]).numpy()
+    bad_bond |= np.arange(len(traj))[:, None] * dt_ps >= event_times[None]
     collided = torch.cat([nonbonded_collision(c, nb_pairs, nb_floor) for c in chunks]).numpy()
-    t_bond, obs_bond = first_failure_time(bad_bond, dt_ps)  # Fu et al. criterion
+    t_bond, obs_bond = first_failure_with_events(bad_bond, dt_ps, event_times)
     # combined: the first bond failure or non-bonded collision (never later than the bond-only time)
-    times, observed = first_failure_time(bad_bond | collided, dt_ps)
+    bad_combined = bad_bond | collided
+    support_arrays = {}
+    if crit.get("pair_margin") is not None:
+        distorted = support_failures(traj, backend.frames(crit["pair_reference_split"]), crit["pair_margin"])
+        t_support, obs_support = first_failure_with_events(bad_bond | distorted, dt_ps, event_times)
+        support_arrays = {"times_support_ps": t_support, "observed_support": obs_support}
+        metrics["support"] = survival(t_support, obs_support, sim["length_ps"])
+        metrics["support_reference_split"] = crit["pair_reference_split"]
+        metrics["support_margin_A"] = crit["pair_margin"]
+        metrics["hidden_distortion_fraction"] = float((t_bond - t_support).sum() / t_bond.sum()) if t_bond.sum() else 0.0
+        bad_combined |= distorted
+    times, observed = first_failure_with_events(bad_combined, dt_ps, event_times)
     np.savez(out / "stability.npz", times_ps=times, observed=observed,
-             times_bond_only_ps=t_bond, observed_bond_only=obs_bond)
+             times_bond_only_ps=t_bond, observed_bond_only=obs_bond, **support_arrays)
     metrics["combined"] = survival(times, observed, sim["length_ps"])
     metrics["bond_only"] = survival(t_bond, obs_bond, sim["length_ps"])
 
     # 5. observables on stable frames only (bond criterion, as in Fu et al.), against held-out DFT frames
     frames = traj.numpy()
-    first = np.round(t_bond / dt_ps).astype(int)
-    frames[np.arange(len(frames))[:, None] >= first[None]] = np.nan
+    frames[(np.arange(len(frames))[:, None] * dt_ps >= t_bond[None]) & obs_bond[None]] = np.nan
     np.save(out / "traj.npy", frames.astype(np.float32))
     stable = frames[np.isfinite(frames).all(axis=(2, 3))]  # (n_stable, N, 3)
     ref = backend.data[cfg["observables"].get("reference_split", "test")]["R"]
@@ -142,7 +183,7 @@ def main():
     metrics["n_stable_frames"] = int(len(stable))
     if len(stable):
         metrics["hr_mae"] = float(np.abs(hist_density(stable, bins) - hist_density(ref, bins)).sum() * r["step"])
-        idx = cfg["observables"]["dihedrals"].get(args.molecule)
+        idx = (cfg["observables"]["dihedrals"] or {}).get(args.molecule)
         if idx:
             kt = kT(sim["temperature"]) * EV_TO_KCAL_MOL
             _, f_md = free_energy_profile(dihedral(stable, *idx), kt)

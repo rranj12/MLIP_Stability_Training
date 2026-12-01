@@ -1,0 +1,42 @@
+# Fu MD17 / GemNet-T, Option 1 only. Prepare a frozen checkpoint with
+# scripts/gemnet_support.py; run the generated sweep.yml, not this template.
+includes: [naphthalene.yml]
+name: gemnet_support
+
+defaults:
+  pretrained_dir: results/checkpoints/fane_gemnet_seed{seed}
+  train:
+    overrides:
+      detect: {pair_margin: 0.3}
+      simulate: {n_replicas: 32, progress_every_s: 60, guard_before_force: true}
+      stage_b: {batch_labeled: 8, batch_pairs: 8}
+      optim:
+        name: AdamW
+        reuse_stage_a_state: false  # all arms start from selected EMA, not raw optimizer weights
+        params: {eps: 1.0e-7, weight_decay: 2.0e-6, amsgrad: true}
+  select_eval:
+    overrides:
+      simulate: {n_replicas: 64, guard_before_force: true}
+      criteria: {pair_margin: 0.5, pair_reference_split: train}
+      observables: {dihedrals: null}  # inherited indices are for rMD17, not original MD17
+  final_eval:
+    overrides:
+      simulate: {n_replicas: 64, guard_before_force: true}
+      criteria: {pair_margin: 0.5, pair_reference_split: train}
+      observables: {dihedrals: null}
+
+systems:
+  - {molecule: naphthalene, model: gemnet_t}
+  - {molecule: aspirin, model: gemnet_t}
+
+# Provisional GemNet bracket: force loss is 1000 * L2MAE. Smoke-test before the
+# full sweep; these are not SchNet-calibrated weights. Only Stage A seed 0 exists.
+grid:
+  lam: [0, 1.0e-3, 1.0e-2, 1.0e-1, 1, 10, 100]
+  seeds: [0]
+select:
+  hr_tol: 0.05  # predeclared structural-error guard relative to lambda=0
+  mode: per_system
+  criterion: combined  # bond OR collision OR pair-support failure; tune frames only
+final:
+  seeds: [0]

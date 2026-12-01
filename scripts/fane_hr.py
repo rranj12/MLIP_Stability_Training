@@ -62,7 +62,8 @@ def load_run(run_dir, gt_traj):
     traj = torch.from_numpy(np.stack([a.positions for a in frames])).float()
     # Runs retried before fane_md.py cleared stale files have earlier attempts appended in front:
     # keep the final attempt, whose length result.json records.
-    n = round(json.loads((run_dir / 'result.json').read_text())['simulated_ps'] * FRAMES_PER_PS) + 1
+    result = json.loads((run_dir / 'result.json').read_text())
+    n = result['md_steps'] // result['save_every_steps'] + 1
     assert len(traj) >= n, (run_dir, len(traj), n)
     trimmed, traj = len(traj) - n, traj[-n:]
     means = distance_pbc(gt_traj[:, bonds[0]], gt_traj[:, bonds[1]], CELL).mean(dim=0)
@@ -85,10 +86,12 @@ def main(molecule, root, variants=None, out_name='hr.json'):
         stable = full[:collapse_pt]
         hist = get_hr(stable)
         name = f'{traj.parent.parent.name}/{traj.parent.name}'
+        result = json.loads((traj.parent / 'result.json').read_text())
         runs[name] = {'trimmed_frames': trimmed, 'hr_mae': float(np.abs(hist - hist_gt).mean() * XLIM), 'frames': collapse_pt,
                       'window_hr_mae': {f'{a}-{b}ps': float(np.abs(get_hr(stable[a * FRAMES_PER_PS:b * FRAMES_PER_PS]) - hist_gt).mean() * XLIM)
                                         for a, b in WINDOWS_PS if collapse_pt >= b * FRAMES_PER_PS},
-                      'bond_failure_ps': (collapse_pt - 1) / FRAMES_PER_PS if collapse_pt < len(full) else None,
+                      'bond_failure_ps': result['first_failure_ps'],
+                      'termination_status': result['status'], 'simulated_ps': result['simulated_ps'],
                       'strict_failure_ps': {str(m): strict_failure_ps(full, lo, hi, m) for m in PAIR_MARGINS}}
         curves.setdefault(traj.parent.parent.name.rsplit('_seed', 1)[0], []).append(hist)
         print(name, runs[name], flush=True)
