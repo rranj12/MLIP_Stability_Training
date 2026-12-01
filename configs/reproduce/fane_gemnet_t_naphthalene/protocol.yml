@@ -1,5 +1,5 @@
 # Experiment manifest, NOT a trainer input.
-status: timing_pilot_and_capped_md_completed_full_training_not_launched
+status: full_training_paused
 source:
   repository: https://github.com/kyonofx/MDsim
   commit: 61ca2cfba373fd374343592556789fa30fbe3b56
@@ -39,6 +39,15 @@ data:
   energy_units: eV
   force_units: eV/Angstrom
 training:
+  paused_local: '2026-11-29 11:14:08 America/New_York'
+  pause_reason: user requested pause and checkpoint preservation; no evaluation yet
+  best_epoch_at_pause: 260
+  best_validation_force_mae_meV_A: 1.6261819784080125
+  latest_complete_epoch_at_pause: 261
+  active_app_id: ap-0jyd3LyQIxiqZC9jjZ6Zfz
+  first_call_id: fc-01M8DDE6YQNGBS1W26JN01FY97
+  launched_local: '2026-11-26 21:30:25 America/New_York'
+  output: /vol/results/reproduce/fane_gemnet_t_naphthalene/full_seed0
   model_seed: 0
   model_seed_provenance: upstream CLI default; original reported checkpoint seed not
     established
@@ -47,8 +56,10 @@ training:
   paper_max_epochs: 2000
   upstream_yaml_max_epochs: 10000
   early_stopping_time_s: 604800
-  evaluation_checkpoint: checkpoints/best_checkpoint.pt
-  checkpoint_weights: upstream EMA export, not our best_training_checkpoint.pt
+  evaluation_checkpoint: full_seed0/progress.json best.ema
+  checkpoint_weights: EMA export selected by lowest validation force MAE across all segments
+  continuation_checkpoint: full_seed0/progress.json resume
+  continuation_boundary: complete epoch after validation and scheduler update; includes RNG and elapsed time
   checkpoint_selection_caveat: upstream update_best also saves on worsening MAE;
     filename does not establish best-validation selection. Actual published checkpoint
     provenance remains unverified; see docs/fane_reproduction.md November 26 audit.
@@ -76,6 +87,16 @@ evaluation:
     matching authors observable.ipynb (not our training-only mean)
   report: individual first-failure times, censored flags, mean and SD across five
     replicas
+  diagnostics:
+    collection_threshold: max effective-training bond deviation + 0.05 Angstrom
+    threshold_summary: maximum and p99.9 of frame maxima and individual-bond deviations
+    pretrigger_steps: 50
+    record_every_steps: 1
+    fields: positions, velocities, momenta, energy, forces, max force norm, inward bond-force projection
+    metric_separation: every-step diagnostic events do not replace the saved-frame paper criterion
+    measured_training_max_deviation_A: 0.20009938000313543
+    measured_training_p99_9_frame_max_deviation_A: 0.17087030094966685
+    measured_collection_threshold_A: 0.2500993800031354
   expected_reference_only:
     force_mae_meV_A: 1.5
     stability_mean_ps: 8
@@ -155,7 +176,9 @@ md_diagnostic:
   audit: passed
   checkpoint_sha256: a4052ed4efc2ac6451655fa9cb4410e8a5e11c63ff891aac7836343f8782f9ae
 budget:
-  launch_authorized: false
+  launch_authorized: true
+  full_training_authorized_local_date: '2026-11-26'
+  full_training_cap_hours: 168
   one_epoch_pilot_authorized: true
   pilot_gpu_timeout_s: 3300
   pilot_subprocess_stop_s: 3150
@@ -179,14 +202,18 @@ budget:
   - hours: 168
     A100_80GB_usd: 419.73
     A100_40GB_usd: 352.6
-  execution_cap: pilot completed under capped budget; full-training cloud cap is not
-    configured or authorized. Scientific seven-day stop is epoch-boundary based.
+  execution_cap: explicit 2-to-168-hour cumulative allocation required; 23-hour segments;
+    interrupted attempts charged conservatively; user authorized 168 hours on November 26
+  launcher: cloud/modal/fane_training.py::main
+  resume: same budget with --resume; last committed complete epoch
+  automatic_retries: 0
+  evaluation_automatic: false
 open_items:
-- Reconcile October 2024 corrected manuscript with arXiv v2 results; the current OpenReview
-  PDF was inaccessible.
+- Revised PDF obtained and naphthalene table verified; exact published checkpoint provenance
+  remains unknown. Use the pinned GitHub configuration and disclose supplement differences.
 - Full reference and capped-run bond audit are verified, but the one-epoch diagnostic
   produced no failures through 20 ps. The full five-trajectory benchmark remains unrun.
-- Agree a full-training execution budget using measured pilot throughput; convergence
-  duration remains unknown. Do not launch full training or sweeps yet.
+- Full training is authorized and running with the 168-hour cumulative cap. Monitor
+  validation, checkpoints, stopping rules and remaining time before the December 4 deadline.
 - MD17 is described as nonperiodic in the paper, but upstream uses a 30 Angstrom box
   with PBC flags; preserve/audit actual source behavior rather than silently substitute.

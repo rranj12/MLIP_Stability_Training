@@ -206,7 +206,7 @@ def load_run(cfg, s, stage, lam, seed, criterion):
     failed = st[CRITERIA[criterion]]
     m = json.loads((d / "metrics.json").read_text())
     run = {"n": int(failed.size), "failed": int(failed.sum()), "failed_bond_only": int(st["observed_bond_only"].sum()),
-           "force_mae": m["force_mae_kcal_mol_A"], "energy_mae": m["energy_mae_kcal_mol"]}
+           "force_mae": m["force_mae_kcal_mol_A"], "energy_mae": m["energy_mae_kcal_mol"], "hr_mae": m.get("hr_mae")}
     hist = ckpt_path(cfg, s, lam, seed).parent / "history.json" if lam is not None else None
     if hist is not None and hist.exists():
         run["guardrail_tripped"] = any(r.get("guardrail_tripped") for r in json.loads(hist.read_text())["history"])
@@ -225,15 +225,21 @@ def aggregate(runs):
             "force_mae": float(np.mean([r["force_mae"] for r in runs])),
             "energy_mae": float(np.mean([r["energy_mae"] for r in runs])),
             "failed_bond_only": sum(r["failed_bond_only"] for r in runs),
-            "guardrail_tripped": any(r.get("guardrail_tripped") for r in runs)}
+            "guardrail_tripped": any(r.get("guardrail_tripped") for r in runs),
+            "hr_mae": float(np.mean([r["hr_mae"] for r in runs]))
+            if all(r.get("hr_mae") is not None for r in runs) else None}
 
 
-def in_budget(stats, acc_tol):
+def in_budget(stats, acc_tol, hr_tol=None):
     if stats[0.0].get("guardrail_tripped"):
         raise ValueError("lambda=0 control hit the accuracy guardrail; revise the fine-tuning settings before selection")
+    if hr_tol is not None:
+        if any(s.get("hr_mae") is None or not math.isfinite(s["hr_mae"]) for s in stats.values()):
+            raise ValueError("Finite h(r) metrics are required for structural selection")
     ref = stats[0.0]["force_mae"]
     return {l for l, s in stats.items() if not s.get("guardrail_tripped")
-            and s["force_mae"] <= (1 + acc_tol) * ref}
+            and s["force_mae"] <= (1 + acc_tol) * ref
+            and (hr_tol is None or s["hr_mae"] <= (1 + hr_tol) * stats[0.0]["hr_mae"])}
 
 
 def one_se(score, se, feasible):
@@ -243,18 +249,18 @@ def one_se(score, se, feasible):
     return min(l for l in feasible if score[l] <= bar), best, bar
 
 
-def select_lambda(stats, acc_tol):
+def select_lambda(stats, acc_tol, hr_tol=None):
     """One system; stats maps lambda -> aggregate(). Returns (selected, best, feasible, bar)."""
-    feasible = in_budget(stats, acc_tol)
+    feasible = in_budget(stats, acc_tol, hr_tol)
     selected, best, bar = one_se({l: s["frac"] for l, s in stats.items()},
                                  {l: s["se"] for l, s in stats.items()}, feasible)
     return selected, best, sorted(feasible), bar
 
 
-def select_shared(by_system, acc_tol):
+def select_shared(by_system, acc_tol, hr_tol=None):
     """One lambda for all systems: in budget on each, scored by the unweighted mean failure fraction."""
     lams = set.intersection(*(set(st) for st in by_system.values()))
-    feasible = set.intersection(*(in_budget({l: st[l] for l in lams}, acc_tol) for st in by_system.values()))
+    feasible = set.intersection(*(in_budget({l: st[l] for l in lams}, acc_tol, hr_tol) for st in by_system.values()))
     k = len(by_system)
     score = {l: sum(st[l]["frac"] for st in by_system.values()) / k for l in lams}
     se = {l: math.sqrt(sum(st[l]["se"] ** 2 for st in by_system.values())) / k for l in lams}
@@ -311,9 +317,9 @@ def select(cfg, allow_missing=False):
 
     lines = [f"# λ sweep: {cfg['name']} ({sel['mode']}, {sel['criterion']} failures, tune frames)", ""]
     out = {"mode": sel["mode"], "criterion": sel["criterion"], "acc_tol": sel["acc_tol"], "missing": missing,
-           "systems": {}, "selected": {}}
+           "systems": {}, "selected": {}, "hr_tol": sel.get("hr_tol")}
     for sid, stats in by_system.items():
-        selected, best, feasible, bar = select_lambda(stats, sel["acc_tol"])
+        selected, best, feasible, bar = select_lambda(stats, sel["acc_tol"], sel.get("hr_tol"))
         out["systems"][sid] = {"selected_alone": selected, "best": best, "feasible": feasible, "frac_bar": bar,
                                "stats": {f"{l:g}": v for l, v in stats.items()}}
         lines += [f"## {sid}", "", *table(stats, feasible, best, selected), "",
@@ -321,7 +327,7 @@ def select(cfg, allow_missing=False):
         if sel["mode"] == "per_system":
             out["selected"][sid] = selected
     if sel["mode"] == "shared":
-        selected, best, feasible, bar, score, se = select_shared(by_system, sel["acc_tol"])
+        selected, best, feasible, bar, score, se = select_shared(by_system, sel["acc_tol"], sel.get("hr_tol"))
         out["shared"] = {"selected": selected, "best": best, "feasible": feasible, "frac_bar": bar,
                          "score": {f"{l:g}": v for l, v in score.items()}, "se": {f"{l:g}": v for l, v in se.items()}}
         out["selected"] = {sid: selected for sid in by_system}
@@ -370,7 +376,7 @@ def plot(by_system, selected, path):
 
 
 # ------------------------------------------------------------------ final
-def lock_final(cfg, force=False):
+def lock_final(cfg, force=False, include_control=False):
     """Record {system: lambda} for the single test-set evaluation; refuse to change it later."""
     sel_file = out_dir(cfg) / "selection.json"
     if not sel_file.exists():
@@ -378,7 +384,7 @@ def lock_final(cfg, force=False):
     sel = json.loads(sel_file.read_text())
     if sel["missing"] and not force:
         raise SystemExit("selection was made with missing runs; finish them or pass --force")
-    chosen = {sid: float(l) for sid, l in sel["selected"].items() if float(l) > 0 or force}
+    chosen = {sid: float(l) for sid, l in sel["selected"].items() if float(l) > 0 or force or include_control}
     skipped = sorted(set(sel["selected"]) - set(chosen))
     if skipped:
         print(f"skipping {skipped}: λ = 0 selected; --force to evaluate anyway", file=sys.stderr)

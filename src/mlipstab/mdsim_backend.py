@@ -19,7 +19,7 @@ import torch
 
 from mlipstab.data.bonds import bond_list, nonbonded_floor
 from mlipstab.detect import bond_deviation, extract_failure_pairs, out_of_support, pair_range, unstable
-from mlipstab.md import rollout
+from mlipstab.md import guarded_rollout, rollout
 
 CELL = 30.0  # Å, the dummy cubic cell prepare_rmd17.py writes (override with data.cell)
 
@@ -262,7 +262,7 @@ class MDSimBackend:
             self.optimizer_source = str(self.stage_a_checkpoint)
             print(f"Restored {o['name']} from {self.optimizer_source} (Stage A step {saved['step']})")
         else:
-            opt = optimizer_class(self.model.parameters(), lr=o["lr"])
+            opt = optimizer_class(self.model.parameters(), lr=o["lr"], **o.get("params", {}))
         return opt
 
     # ------------------------------------------------------------------ MD
@@ -285,8 +285,21 @@ class MDSimBackend:
             x, v, _, f, _ = integrator.step(x, v, f)
             return x, v, f
 
+        self.last_rollout_events = None
+        if sim.get("guard_before_force"):
+            def save_events(events):
+                if progress_fn is not None and hasattr(progress_fn, "directory"):
+                    torch.save(events, progress_fn.directory / "failure_events.pt")
+
+            traj, failed, self.last_rollout_events = guarded_rollout(
+                self.forces, step_fn, lambda x, v: x + integrator.dt * v,
+                x0, v0, n_steps, save_every, failed_fn,
+                anchor_lag=sim.get("anchor_lag_steps", 1), stop_frac=stop_frac,
+                store_device=store_device, progress_fn=progress_fn, event_fn=save_events)
+            return traj, failed
         return rollout(self.forces, step_fn, x0, v0, n_steps, save_every, failed_fn,
-                       stop_frac=stop_frac, store_device=store_device, progress_fn=progress_fn)
+                       stop_frac=stop_frac, store_device=store_device, progress_fn=progress_fn,
+                       failure_fn=getattr(progress_fn, "failure", None))
 
     def make_simulate_fn(self, cfg, progress_dir=None):
         """simulate_fn(model) -> (x_fail, x_anchor, fail_frac) for mlipstab.train.stage_b."""
@@ -316,8 +329,17 @@ class MDSimBackend:
                                            interval_s=sim["progress_every_s"])
             cycle += 1
             traj, failed = self.langevin(self.sample_train(sim["n_replicas"]), n_steps, every,
-                                         failed_fn, sim, stop_frac=sim["end_phase_fail_frac"],
+                                         failed_fn, {**sim, "anchor_lag_steps": det["anchor_lag_steps"]},
+                                         stop_frac=sim["end_phase_fail_frac"],
                                          progress_fn=recorder)
+            if sim.get("guard_before_force"):
+                if cfg.get("stage_b", {}).get("obs_ratio", 0):
+                    raise NotImplementedError("Guarded rollouts currently support Option 1 only")
+                events = self.last_rollout_events
+                empty = traj.new_empty((0, self.n_atoms, 3))
+                x_fail = torch.cat([e["x_fail"] for e in events]).to(self.device) if events else empty
+                x_anchor = torch.cat([e["x_anchor"] for e in events]).to(self.device) if events else empty
+                return x_fail, x_anchor, failed.float().mean().item()
             _, _, x_fail, x_anchor = extract_failure_pairs(
                 traj, self.bonds, self.b0, det["bond_threshold"], det["anchor_lag_steps"] // every, bad_fn)
             # Frames before each replica's first failure: samples of the model's Boltzmann
