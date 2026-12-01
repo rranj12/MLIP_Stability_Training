@@ -203,14 +203,14 @@ Margin                  & 38.1 & 221, 9/15  & 36 & \bad{83\%} & 0.09 & 0.08 \\
 \textbf{1: support-margin} & 37.6$^*$ & 190, 6/15 & \good{\textbf{90}} & \good{\textbf{40\%}} & \good{\textbf{0.04}} & 0.09 \\
 2: + h(r), weight 0.3   & 37.9 & 220, 7/15  & 41 & 78\% & 0.06 & 0.08 \\
 2: + h(r), weight 1     & 38.1 & 202, 6/15  & 31 & 77\% & 0.09 & 0.08 \\
-3: StABlE after margin  & \bad{51.4}$^\S$ & 254, 10/14$^\dagger$ & 87 & 69\% & 0.04 & 0.09 \\
+3: StABlE after margin  & \bad{51.4}$^\S$ & 257, 11/15 & 91 & 64\% & 0.04 & 0.09 \\
 3: StABlE, always-learn & \bad{49.6}$^\S$ & 260, 11/15 & \good{\textbf{118}} & \good{38\%} & 0.04 & 0.08 \\
 3: StABlE from Stage A  & \bad{63.5}$^\S$ & 215, 10/15 & 34 & 62\% & 0.04 & 0.08 \\
 \bottomrule
 \end{tabular}
 \end{center}
 {\small Hidden distortion = share of the bond-rule ``stable'' time in which the strict check has already failed.
-h(r): mean over simulations, stable part only. $^*$2 seeds (seed-2 tune evaluation missing). $^\dagger$1 run stopped early and is being redone. $^\S$StABlE's own validation log at the end of training (start: 37--39). $^\ddagger$test frames (Section 1); other force errors on tune frames.}
+h(r): mean over simulations, stable part only. $^*$2 seeds (seed-2 tune evaluation missing). $^\S$StABlE's own validation log at the end of training (start: 37--39). $^\ddagger$test frames (Section 1); other force errors on tune frames.}
 
 \begin{center}
 \includegraphics[width=\linewidth]{figures/options.pdf}
@@ -230,7 +230,7 @@ h(r): mean over simulations, stable part only. $^*$2 seeds (seed-2 tune evaluati
         Penalizing the first steps of a drift keeps the model in normal shapes.
   \item \bad{\textbf{Option 2 does nothing measurable.}} Every number is within noise of the plain margin model.
         The h(r) loss barely moves during training (0.17--0.21) and its weight is small next to the margin term.
-  \item \textbf{Option 3 (StABlE) works about as well as Option 1, at a price.} Strict-check median 87--118~ps and
+  \item \textbf{Option 3 (StABlE) works about as well as Option 1, at a price.} Strict-check median 91--118~ps and
         h(r) 0.04, statistically tied with Option 1 (always-learn vs Option 1: strict check $p{=}0.38$,
         h(r) $p{=}0.23$). But force error rises $\sim$30\% (38~$\to$~50~meV/\AA), and each model costs 4--6 extra
         GPU-hours of simulation.
