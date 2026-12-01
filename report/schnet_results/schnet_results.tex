@@ -204,7 +204,10 @@ Each option below is a different way to also teach the model ``don't twist''.
         (0.1 and 0.2~\AA\ wrongly flag 0.2\% and 0.02\%), so the rule never punishes real shapes.
   \item \textbf{Option 2 --- Margin + structure goal (2 versions).} Margin training plus a second goal taken from the
         StABlE paper: the overall distribution of atom--atom distances, h(r), should match real data.
-        The two versions differ only in how much this second goal counts: weight 0.3 (a little) or 1 (more).
+        Loss $= L_{EF} + \lambda L_{\mathrm{margin}} + w\,\lVert\langle h\rangle_{\mathrm{model}} - h_{\mathrm{ref}}\rVert^2$,
+        trained with StABlE's estimator (no backpropagation through the simulation).
+        The two versions differ only in how much this goal counts: $w$ is set so its gradient starts at 0.3$\times$ or
+        1$\times$ the size of the force-fitting gradient.
   \item \textbf{Option 3 --- Margin, then StABlE (3 versions).} Take the finished Margin model and train it further
         with StABlE's published code, unchanged. StABlE simulates the molecule and corrects the model whenever its
         h(r) drifts from real data.
@@ -272,8 +275,9 @@ Right: hidden distortion for each model.}
         (median 36~$\to$~90~ps), twisted time drops from 83\% to 40\%, and h(r) error halves (0.09~$\to$~0.04), with no
         loss in force accuracy. Its bond-rule time is slightly lower (190 vs 221~ps, within noise): Margin's extra
         bond-rule time was mostly twisted time.
-  \item \bad{\textbf{Option 2 does nothing measurable.}} Every number is within noise of plain Margin. The extra goal
-        barely changes during training and is small next to the margin term.
+  \item \bad{\textbf{Option 2 does nothing measurable.}} Every number is within noise of plain Margin. The h(r) loss
+        barely changes during training (0.17--0.21); the reason is not established (likely candidates: a noisy
+        64-sample gradient estimate, and learning only from stable frames that are already close to normal).
   \item \textbf{Option 3 works about as well as Option 1, at a price.} Strict check 91--118~ps and h(r) 0.04
         (statistically tied with Option 1). But force error gets $\sim$30\% worse (38~$\to$~50~meV/\AA) and each model
         needs 4--6 extra GPU-hours of simulation.
