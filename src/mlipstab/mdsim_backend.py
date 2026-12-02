@@ -268,22 +268,48 @@ class MDSimBackend:
     # ------------------------------------------------------------------ MD
     def langevin(self, x0, n_steps, save_every, failed_fn, sim, stop_frac=None,
                  store_device=None, temperature=None, friction=None, progress_fn=None):
-        """Langevin rollout with StABlE's integrator. Returns (traj (T, R, N, 3), failed (R,))."""
+        """Rollout with StABlE's integrators. Returns (traj (T, R, N, 3), failed (R,)).
+
+        simulate.integrator: Langevin (default) or NoseHoover (Fu et al.'s thermostat; simulate.ttime
+        in timesteps, guarded rollouts only)."""
         from ase import units
         from mdsim.common.utils import initialize_velocities
-        from mdsim.md.integrator import Langevin
+        from mdsim.md.integrator import Langevin, NoseHoover
 
         temperature = sim["temperature"] if temperature is None else temperature
-        friction = sim["friction_per_ps"] if friction is None else friction
         n = x0.shape[0]
-        integrator = Langevin(self, self.masses, n, self.n_atoms, {
-            "timestep": sim["timestep_fs"], "temperature": temperature,
-            "integrator_config": {"gamma": friction}}, self.device)
         v0 = initialize_velocities(self.n_atoms, self.masses, temperature * units.kB, n).to(self.device)
+        reset_fn = None
+        if sim.get("integrator", "Langevin") == "NoseHoover":
+            if not sim.get("guard_before_force"):
+                raise NotImplementedError("Nose-Hoover rollouts require simulate.guard_before_force")
+            integrator = NoseHoover(self, self.masses, n, self.n_atoms, {
+                "timestep": sim["timestep_fs"], "temperature": temperature,
+                "integrator_config": {"ttime": sim["ttime"]}}, self.device)
+            zeta = integrator.zeta
 
-        def step_fn(x, v, f):
-            x, v, _, f, _ = integrator.step(x, v, f)
-            return x, v, f
+            def step_fn(x, v, f):
+                nonlocal zeta
+                x, v, _, f, zeta = integrator.step(x, v, f, zeta)
+                return x, v, f
+
+            def reset_fn(bad):  # a restarted replica begins with a fresh thermostat, as a new run does
+                nonlocal zeta
+                zeta = torch.where(bad[:, None, None], torch.zeros_like(zeta), zeta)
+
+            propose_fn = lambda x, v, f: (x + v * integrator.dt
+                                          + (f / self.masses - zeta * v) * (0.5 * integrator.dt ** 2))
+        else:
+            friction = sim["friction_per_ps"] if friction is None else friction
+            integrator = Langevin(self, self.masses, n, self.n_atoms, {
+                "timestep": sim["timestep_fs"], "temperature": temperature,
+                "integrator_config": {"gamma": friction}}, self.device)
+
+            def step_fn(x, v, f):
+                x, v, _, f, _ = integrator.step(x, v, f)
+                return x, v, f
+
+            propose_fn = lambda x, v, f: x + integrator.dt * v
 
         self.last_rollout_events = None
         if sim.get("guard_before_force"):
@@ -292,10 +318,11 @@ class MDSimBackend:
                     torch.save(events, progress_fn.directory / "failure_events.pt")
 
             traj, failed, self.last_rollout_events = guarded_rollout(
-                self.forces, step_fn, lambda x, v: x + integrator.dt * v,
+                self.forces, step_fn, propose_fn,
                 x0, v0, n_steps, save_every, failed_fn,
                 anchor_lag=sim.get("anchor_lag_steps", 1), stop_frac=stop_frac,
-                store_device=store_device, progress_fn=progress_fn, event_fn=save_events)
+                store_device=store_device, progress_fn=progress_fn, event_fn=save_events,
+                reset_fn=reset_fn)
             return traj, failed
         return rollout(self.forces, step_fn, x0, v0, n_steps, save_every, failed_fn,
                        stop_frac=stop_frac, store_device=store_device, progress_fn=progress_fn,

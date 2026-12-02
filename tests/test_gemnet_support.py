@@ -19,6 +19,26 @@ from mlipstab.detect import bond_deviation, out_of_support, pair_range
 from mlipstab.mdsim_backend import MDSimBackend
 
 
+def test_nose_hoover_pilot_template_changes_only_thermostat_exposure_and_grid():
+    base = sweep.load_sweep(campaign.TEMPLATE)["systems"]["naphthalene_gemnet_t"]
+    cfg = sweep.load_sweep(ROOT / "configs/sweep/gemnet_support_nh.yml")
+    s = cfg["systems"]["naphthalene_gemnet_t"]
+    assert cfg["grid"] == {"lam": [0, 30, 300], "seeds": [0]}
+    resolve = lambda system, stage: _merge(load_config(system[stage]["config"]), system[stage]["overrides"])
+    train, ev = resolve(s, "train"), resolve(s, "select_eval")
+    assert train["simulate"]["integrator"] == ev["simulate"]["integrator"] == "NoseHoover"
+    assert train["simulate"]["ttime"] == ev["simulate"]["ttime"] == 20.0
+    assert train["simulate"]["guard_before_force"] and ev["simulate"]["guard_before_force"]
+    assert (train["simulate"]["n_replicas"], train["stage_b"]["batch_pairs"], ev["simulate"]["length_ps"]) == (128, 16, 40)
+    for stage, changed in (("train", train), ("select_eval", ev)):
+        reference = resolve(base, stage)
+        for section in changed:
+            ignore = {"integrator", "ttime", "n_replicas", "length_ps", "batch_pairs"}
+            if isinstance(changed[section], dict):
+                assert ({k: v for k, v in changed[section].items() if k not in ignore}
+                        == {k: v for k, v in reference[section].items() if k not in ignore}), section
+
+
 def test_config_uses_fu_support_control_and_only_existing_pretraining_seed():
     cfg = sweep.load_sweep(campaign.TEMPLATE)
     assert len(sweep.jobs(cfg, "tune")) == 14

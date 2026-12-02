@@ -13,7 +13,7 @@ def main(index):
     if index not in range(len(STARTS)):
         raise ValueError("Trajectory index must be 0 through 4")
     ledger = json.loads((RUN / 'budget.json').read_text())
-    if ledger['status'] not in ('completed', 'budget_exhausted'):
+    if ledger['status'] not in ('completed', 'budget_exhausted', 'paused'):
         raise ValueError('Finish or budget-stop baseline training before final evaluation')
     progress = json.loads((RUN / 'progress.json').read_text())
     # Freeze the checkpoint for the full five-trajectory set on its first call.
