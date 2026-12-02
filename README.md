@@ -29,12 +29,11 @@ started November 26 and was paused at the user's request November 29 after 61.68
 training hours. Best validation force MAE: 1.626 meV/Å; checkpoint backed up and
 verified. Full-baseline evaluation has not started; see the experiment log.
 
-Matching [GemNet-T aspirin pretraining](docs/fane_aspirin_pretraining.md) finished
-its overnight extension December 1 after 122 epochs / 33.96 total training hours.
-Best validation force MAE: 5.080 meV/Å; final raw/EMA checkpoints were backed up
-and verified. Native LR reductions occurred at epochs 66, 86 and 121. The initial
-24-hour allocation and additional 12-hour allocation both stopped within their
-caps; the training app is stopped with zero tasks.
+Matching [GemNet-T aspirin pretraining](docs/fane_aspirin_pretraining.md) was paused
+at the user's request December 1 at 21:16 PST. Latest complete and best checkpoint:
+epoch 143, 4.735 meV/Å validation force MAE, 41.74 cumulative training hours.
+Raw/EMA checkpoints were backed up and verified. LR is 0.000512; the training
+app is stopped with zero tasks. Epoch 144 was interrupted and is not resumable.
 
 | Piece | State |
 |---|---|
