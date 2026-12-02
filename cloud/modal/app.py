@@ -177,6 +177,21 @@ def sweep_job(args: list):
     volume.commit()
 
 
+@app.function(volumes={"/vol": volume}, timeout=24 * 3600)
+def runs_driver(jobs: list):
+    for job, res in zip(jobs, sweep_job.map(jobs, return_exceptions=True)):
+        print("FAILED:" if isinstance(res, Exception) else "done:", " ".join(job), repr(res) if res else "")
+
+
+@app.local_entrypoint()
+def runs(config: str, system: str, items: str):
+    """Individual Stage B runs (train + tune scoring), e.g. --items 0.001:0,0.001:1 (lambda:seed).
+    Queued with spawn, so with --detach a sleeping laptop cannot stop them."""
+    jobs = [["run-one", "--config", config, "--system", system, "--stage", "tune", "--lam", lam, "--seed", seed]
+            for lam, seed in (i.split(":") for i in items.split(","))]
+    print(f"runs driver call: {runs_driver.spawn(jobs).object_id} ({len(jobs)} jobs)")
+
+
 def _sweep_cli(*args):
     out = subprocess.run(["python", "scripts/sweep_lambda.py", *args], cwd=ROOT, check=True,
                          capture_output=True, text=True)
@@ -204,5 +219,11 @@ def sweep_driver(config: str, phase: str, force: bool):
 
 
 @app.local_entrypoint()
-def sweep(config: str = "configs/sweep/lambda.yml", phase: str = "tune", force: bool = False):
-    sweep_driver.remote(config, phase, force)
+def sweep(config: str = "configs/sweep/lambda.yml", phase: str = "tune", force: bool = False,
+          spawn: bool = False):
+    """--spawn returns once the driver is queued (use with --detach), so a sleeping laptop cannot stop it."""
+    if spawn:
+        call = sweep_driver.spawn(config, phase, force)
+        print(f"sweep driver call: {call.object_id}")
+    else:
+        sweep_driver.remote(config, phase, force)

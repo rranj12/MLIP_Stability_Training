@@ -1,0 +1,7 @@
+# Plain margin (bond rule only) at the lambda selected by schnet_nh_aspirin; everything else identical.
+includes: [schnet_nh_aspirin.yml]
+name: schnet_nh_aspirin_margin
+defaults:
+  train:
+    overrides:
+      detect: {pair_margin: null}
