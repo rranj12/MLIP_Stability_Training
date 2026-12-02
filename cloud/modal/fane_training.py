@@ -219,4 +219,5 @@ def evaluate(index: int = -1):
     """Evaluate the predeclared naphthalene starts; aspirin training is separate."""
     if index not in range(5):
         raise ValueError("Choose a predeclared trajectory with --index 0 through 4")
-    evaluate_one.remote(index)
+    call = evaluate_one.spawn(index)  # detached: must not depend on the local client staying connected
+    print(f"Evaluation call: {call.object_id}; index {index}")

@@ -1,0 +1,125 @@
+{
+ "mode": "per_system",
+ "criterion": "combined",
+ "acc_tol": 0.05,
+ "missing": [],
+ "systems": {
+  "naphthalene_gemnet_t": {
+   "selected_alone": 0.0,
+   "best": 0.0,
+   "feasible": [
+    0.0,
+    0.001,
+    0.01,
+    0.1,
+    10.0,
+    100.0
+   ],
+   "frac_bar": 0.11167102351138608,
+   "stats": {
+    "0": {
+     "n": 64,
+     "failed": 5,
+     "frac": 0.078125,
+     "se": 0.03354602351038607,
+     "per_seed": [
+      0.078125
+     ],
+     "force_mae": 0.03486476637603601,
+     "energy_mae": 0.12819823564592242,
+     "failed_bond_only": 5,
+     "guardrail_tripped": false,
+     "hr_mae": 0.05366648742136116
+    },
+    "0.001": {
+     "n": 64,
+     "failed": 9,
+     "frac": 0.140625,
+     "se": 0.04345428801032615,
+     "per_seed": [
+      0.140625
+     ],
+     "force_mae": 0.03510315039322535,
+     "energy_mae": 0.23190212690536735,
+     "failed_bond_only": 9,
+     "guardrail_tripped": false,
+     "hr_mae": 0.0539212535868534
+    },
+    "0.01": {
+     "n": 64,
+     "failed": 10,
+     "frac": 0.15625,
+     "se": 0.045386523588368165,
+     "per_seed": [
+      0.15625
+     ],
+     "force_mae": 0.03508870496271451,
+     "energy_mae": 0.38115910000313763,
+     "failed_bond_only": 10,
+     "guardrail_tripped": false,
+     "hr_mae": 0.051961296997790285
+    },
+    "0.1": {
+     "n": 64,
+     "failed": 10,
+     "frac": 0.15625,
+     "se": 0.045386523588368165,
+     "per_seed": [
+      0.15625
+     ],
+     "force_mae": 0.03481795185111205,
+     "energy_mae": 0.12109243104931533,
+     "failed_bond_only": 10,
+     "guardrail_tripped": false,
+     "hr_mae": 0.05518100861451695
+    },
+    "1": {
+     "n": 64,
+     "failed": 7,
+     "frac": 0.109375,
+     "se": 0.03901364131921519,
+     "per_seed": [
+      0.109375
+     ],
+     "force_mae": 0.03479742689381599,
+     "energy_mae": 0.24601638201369883,
+     "failed_bond_only": 7,
+     "guardrail_tripped": false,
+     "hr_mae": 0.05669873064895688
+    },
+    "10": {
+     "n": 64,
+     "failed": 7,
+     "frac": 0.109375,
+     "se": 0.03901364131921519,
+     "per_seed": [
+      0.109375
+     ],
+     "force_mae": 0.03491978420475801,
+     "energy_mae": 0.12605612001865985,
+     "failed_bond_only": 7,
+     "guardrail_tripped": false,
+     "hr_mae": 0.050296850701131
+    },
+    "100": {
+     "n": 64,
+     "failed": 6,
+     "frac": 0.09375,
+     "se": 0.036435074426128186,
+     "per_seed": [
+      0.09375
+     ],
+     "force_mae": 0.03553579968119144,
+     "energy_mae": 0.28803982846938375,
+     "failed_bond_only": 6,
+     "guardrail_tripped": false,
+     "hr_mae": 0.05441531932884965
+    }
+   }
+  }
+ },
+ "selected": {
+  "naphthalene_gemnet_t": 0.0
+ },
+ "hr_tol": 0.05
+}

@@ -1,0 +1,25 @@
+# Three-arm pilot: can the margin term change GemNet-T's Nosé–Hoover force-spike failures?
+# Same Option 1 campaign as gemnet_support.yml, but failures are mined and scored under Fu et
+# al.'s thermostat (500 K, 0.5 fs, ttime 20), where Stage A collapses at a median of ~15 ps
+# (results/gemnet_nh_validation/result.json); Langevin mining found 0-3 failures per cycle.
+# Prepare with: scripts/gemnet_support.py --template configs/sweep/gemnet_support_nh.yml
+includes: [gemnet_support.yml]
+name: gemnet_support_nh
+
+defaults:
+  train:
+    overrides:
+      simulate: {integrator: NoseHoover, ttime: 20.0, n_replicas: 128}  # 128 replicas as in the SchNet sweeps
+      stage_b: {batch_pairs: 16}                                        # as in the SchNet sweeps
+  select_eval:
+    overrides:
+      # 94% of Stage A replicas fail within 40 ps; the run stops once every replica has failed
+      simulate: {integrator: NoseHoover, ttime: 20.0, length_ps: 40}
+
+# lambda = 300: measured on the Langevin pilot's pairs, the labeled-loss gradient norm is ~900 and
+# an unsaturated margin gradient ~1-3, so lambda < 10 contributes under 2% of the update
+# (results/gemnet_margin_diagnostic/margin_result.json). 300 makes the two comparable; 30 is a
+# gentler arm in case 300 trips the 15% validation-accuracy abort.
+grid:
+  lam: [0, 30, 300]
+  seeds: [0]
