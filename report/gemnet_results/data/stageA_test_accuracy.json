@@ -1,0 +1,6 @@
+{
+  "stage_a_weights_sha256": "30ec67660ae0233e3d06306cd4ec0f8e37744a3e41b29a11d9efe9d1deea3534",
+  "energy_mae_eV": 0.005202230250276625,
+  "force_mae_eV_A": 0.0015448934897228524,
+  "frames": 10000
+}

@@ -87,14 +87,14 @@ def report_job(command: list, record: str):
     execute(command, record, 2.9, "/opt", gpu=None)
 
 
-def run_phase(phase: str, molecule: str, attempt: str, job_hours: float):
+def run_phase(phase: str, molecule: str, attempt: str, job_hours: float, template: str = None):
     sys.path.insert(0, ROOT)
     sys.path.insert(0, f"{ROOT}/scripts")
     from scripts import gemnet_support as campaign
     import sweep_lambda as sweep
 
     if phase == "prepare":
-        campaign.prepare(molecule, attempt)
+        campaign.prepare(molecule, attempt, template)
         volume.commit()
         return
     out, manifest, cfg = campaign.load_campaign(attempt)
@@ -168,12 +168,13 @@ PHASES = ("prepare", "smoke", "tune", "final", "report")
 
 
 @app.function(volumes={"/vol": volume}, timeout=24 * 3600, retries=0, cpu=4, memory=16384)
-def driver(phase: str, molecule: str, attempt: str, job_hours: float, advance: bool = False):
+def driver(phase: str, molecule: str, attempt: str, job_hours: float, advance: bool = False,
+           template: str = None):
     """Advance only after success; persist the next call so the laptop can disconnect."""
     volume.reload()
     record = Path(ROOT) / "results/gemnet_support" / attempt / f"phase_{phase}.json"
     try:
-        run_phase(phase, molecule, attempt, job_hours)
+        run_phase(phase, molecule, attempt, job_hours, **({"template": template} if template else {}))
     except BaseException as exc:
         if record.parent.exists():
             record.write_text(json.dumps({"status": "failed", "error": repr(exc)}, indent=2))
@@ -191,10 +192,11 @@ def driver(phase: str, molecule: str, attempt: str, job_hours: float, advance: b
 
 
 @app.local_entrypoint()
-def main(phase: str, molecule: str, attempt: str, job_hours: float = 6):
+def main(phase: str, molecule: str, attempt: str, job_hours: float = 6, template: str = ""):
     if phase not in (*PHASES, "stage-a", "all"):
         raise ValueError("phase must be all, prepare, stage-a, smoke, tune, final, or report")
     if molecule not in ("naphthalene", "aspirin") or not 0 < job_hours <= 23:
         raise ValueError("Use naphthalene/aspirin and a per-job cap in (0, 23] hours")
-    call = driver.spawn("prepare" if phase == "all" else phase, molecule, attempt, job_hours, phase == "all")
+    call = driver.spawn("prepare" if phase == "all" else phase, molecule, attempt, job_hours, phase == "all",
+                        **({"template": template} if template else {}))  # only prepare reads the template
     print(f"Submitted {phase}: {call.object_id}", flush=True)

@@ -102,14 +102,14 @@ def audit_data(system, out):
     return report
 
 
-def prepare(molecule, attempt):
+def prepare(molecule, attempt, template=None):
     out = campaign_dir(attempt)
     out.mkdir(parents=True, exist_ok=False)  # every attempt has its own immutable snapshot and outputs
     run = ROOT / f"results/reproduce/fane_gemnet_t_{molecule}/full_seed0"
     model_dir = out / f"stage_a/gemnet_t/md17-{molecule}_10k_gemnet_t"
     frozen = snapshot(run, model_dir, ROOT / "third_party/StABlE-Training/configs/pretraining/md17/gemnet-T-scale.json")
     # Freeze resolved defaults, so later template edits cannot silently alter the experiment.
-    cfg = load_config(TEMPLATE)
+    cfg = load_config(ROOT / template if template else TEMPLATE)
     cfg["name"] = "sweep"
     cfg["results_dir"] = str(out.relative_to(ROOT))
     cfg["systems"] = [{"molecule": molecule, "model": "gemnet_t"}]
@@ -253,5 +253,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--molecule", required=True, choices=("naphthalene", "aspirin"))
     parser.add_argument("--attempt", required=True)
+    parser.add_argument("--template", help="sweep template relative to the repository root")
     args = parser.parse_args()
-    print(json.dumps(prepare(args.molecule, args.attempt), indent=2))
+    print(json.dumps(prepare(args.molecule, args.attempt, args.template), indent=2))

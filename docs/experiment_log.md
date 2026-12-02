@@ -1234,3 +1234,69 @@ for subsequent evaluation; no guarantee of convergence or margin-training time.
   `full_seed0/extension_final_verification.json`.
 - Complete 122-epoch JSON/CSV history and the loss plot are refreshed locally.
   Both checkpoints remain in the same `mlipstab` volume and aspirin run directory.
+
+### Aspirin five-hour extension authorized (December 1, 12:59 PST)
+
+- User requested five more hours. Dispatched the existing tested extension
+  entrypoint with `--additional-hours 5 --from-epoch 122 --molecule aspirin`.
+  Source/config identity and stopped-budget/checkpoint checks passed remotely.
+- Added 18,000 seconds to the accounted 122,651.559 seconds for a cumulative cap
+  of 140,651.559 seconds. The prior unused reserve is not rolled into extra
+  compute. The conservative complete-epoch stopping guard remains unchanged.
+- App `ap-vzizZGMaGN3OzWgEECbjp9`, training call
+  `fc-01M8SPFB2FK735KWKM03H5T73Q`, same workspace/volume/output directory.
+  Resume is from verified epoch 122 with LR 0.000512 and optimizer/scheduler/RNG
+  state intact. The remote ledger is running; the epoch watcher is active.
+
+### Aspirin five-hour extension completed (December 1, 17:02 PST)
+
+- Finished at epoch 134 / 1,272,866 updates. Best validation force MAE is
+  4.792691 meV/Å at epoch 132, a 5.66% reduction from the prior 5.080220.
+  Latest validation force MAE is 4.815595 meV/Å; weighted validation loss is
+  9.6246 and mean logged training loss is 19.1875.
+- Added 12 epochs / 14,488.501 training seconds (4.0246 hours), with cumulative
+  training 136,727.061 seconds (37.9797 hours). Accounting used 4.0644 of the
+  five authorized hours. Total accounted time is 137,283.551 seconds against
+  the 140,651.559-second cap; the 3,368 seconds remaining are below the
+  conservative next-epoch allowance plus overhead. Status: `budget_exhausted`.
+- LR stayed at 0.000512 throughout this extension. Replay of all 134 validation
+  metrics matches the native scheduler; final bad-epoch count is 2. No manual
+  LR override was applied. No test/MD evaluation was launched here.
+- App `ap-vzizZGMaGN3OzWgEECbjp9` stopped with zero tasks. Best epoch 132 and
+  latest epoch 134 raw/EMA checkpoints were downloaded and verified: finite
+  model/optimizer/EMA tensors, complete optimizer steps and RNG, matching
+  scheduler/progress/metrics and unchanged continuation-code identity.
+- Checksums and verification are in local
+  `full_seed0/extension_20261201_final_verification.json`; complete JSON/CSV
+  history and `training_curves.png` were refreshed. Resume from epoch 134 for
+  further training; epoch 132 is the selected inference checkpoint.
+
+### Aspirin second five-hour extension authorized (December 1, 17:13 PST)
+
+- User requested another five hours immediately. Launched the existing extension
+  entrypoint from verified epoch 134 with the full optimizer/scheduler/RNG state
+  and LR 0.000512. No recipe or training-code changes were made.
+- Added 18,000 seconds to accounted usage 137,283.551 seconds, for cumulative
+  cap 155,283.551 seconds; prior unused reserve is not rolled over. The existing
+  complete-epoch stopping guard is retained.
+- App `ap-fw2PYVUoHHUBrjMT7JprEo`, call `fc-01M8T4ZN1HT43GH05QHYJ0FYWP`,
+  same Modal workspace, volume and run directory. Epoch watcher restarted.
+
+### Aspirin paused at user request (December 1, 21:16 PST)
+
+- User requested an immediate stop. Stopped app `ap-fw2PYVUoHHUBrjMT7JprEo`;
+  Modal confirms stopped with zero tasks. Epoch 144 was interrupted; the latest
+  complete and best checkpoint is epoch 143, validation force MAE 4.735419 meV/Å.
+- Saved training time is 150,252.176 seconds (41.7367 hours), including 3.7570
+  additional complete-epoch hours since epoch 134. LR remains 0.000512; scheduler
+  bad-epoch count is 0. Unsaved partial-epoch work is not included in that time.
+- Marked the remote ledger `paused` with `stop_reason: user_requested` only
+  after verifying app shutdown. Preserved the full interrupted segment reservation
+  (155,283.551 cumulative seconds) rather than claiming unverified unused time.
+  This ledger reservation is not a measurement of actual billed usage.
+- Downloaded and verified epoch 143 raw/EMA checkpoints: finite weights and
+  optimizer/EMA tensors, optimizer steps 1,358,357, scheduler epoch/settings,
+  RNG, validation metric and continuation metadata. Verification/checksums:
+  local `full_seed0/pause_epoch0143_verification.json`. Refreshed the loss plot.
+- Resume source is `epoch0143/resume.pt`; further compute requires explicit
+  user authorization and budget handling for the paused allocation.
