@@ -1,0 +1,147 @@
+{
+ "config": {
+  "data": {
+   "src": "data/forces_not_enough",
+   "name": "md17",
+   "size": "10k"
+  },
+  "pretrained": {
+   "dir": "results/gemnet_support/naphthalene-nh-pilot-20261201-v1/stage_a"
+  },
+  "simulate": {
+   "n_replicas": 128,
+   "temperature": 500.0,
+   "integrator": "NoseHoover",
+   "timestep_fs": 0.5,
+   "friction_per_ps": 0.1,
+   "check_every_steps": 100,
+   "max_ps": 20.0,
+   "end_phase_fail_frac": 0.2,
+   "progress_every_s": 60,
+   "guard_before_force": true,
+   "ttime": 20.0
+  },
+  "detect": {
+   "bond_threshold": 0.2501063823699951,
+   "auto_margin": 0.05,
+   "anchor_lag_steps": 500,
+   "bond_scale": 1.2,
+   "pair_margin": 0.3
+  },
+  "stage_b": {
+   "n_cycles": 3,
+   "steps_per_cycle": 500,
+   "batch_labeled": 8,
+   "batch_pairs": 16,
+   "lam": 300.0,
+   "margin_kT": 10.0,
+   "temperature": 500.0,
+   "stop_grad_anchor": false,
+   "anchor": "rollout",
+   "restore_weight": 0.0,
+   "restore_scale": 1.0,
+   "buffer_capacity": 2000,
+   "guardrail_rel": 0.15,
+   "stop_fail_frac": 0.01,
+   "grad_clip": 1.0,
+   "fixed_budget": true
+  },
+  "optim": {
+   "name": "AdamW",
+   "lr": 1e-05,
+   "reuse_stage_a_state": false,
+   "params": {
+    "eps": 1e-07,
+    "weight_decay": 2e-06,
+    "amsgrad": true
+   }
+  },
+  "localize": {
+   "enabled": false,
+   "cutoff": 5.0
+  },
+  "seed": 0,
+  "results_dir": "results/gemnet_support/naphthalene-nh-pilot-20261201-v1/sweep/naphthalene_gemnet_t/train/lam300",
+  "molecule": "naphthalene",
+  "model": "gemnet_t"
+ },
+ "resolved": {
+  "n_cycles": 3,
+  "steps_per_cycle": 500,
+  "fixed_budget": true,
+  "batch_labeled": 8,
+  "batch_pairs": 16,
+  "lam": 300.0,
+  "margin_kT": 10.0,
+  "temperature": 500.0,
+  "stop_grad_anchor": false,
+  "anchor": "rollout",
+  "restore_weight": 0.0,
+  "restore_scale": 1.0,
+  "buffer_capacity": 2000,
+  "stab_loss_tol": 0.001,
+  "guardrail_rel": 0.15,
+  "stop_fail_frac": 0.01,
+  "grad_clip": 1.0,
+  "obs_ratio": 0.0,
+  "obs_batch": 64,
+  "device": "cuda"
+ },
+ "history": [
+  {
+   "cycle": 0,
+   "fail_frac": 0.203125,
+   "buffer": 26,
+   "steps": 500,
+   "l_stab": 8.858119144861121e-07,
+   "l_obs": null,
+   "obs_weight": null,
+   "val_force_mae": 0.001618477847841051
+  },
+  {
+   "cycle": 1,
+   "fail_frac": 0.203125,
+   "buffer": 52,
+   "steps": 500,
+   "l_stab": 1.3943019439466298e-05,
+   "l_obs": null,
+   "obs_weight": null,
+   "val_force_mae": 0.0015474211639828152
+  },
+  {
+   "cycle": 2,
+   "fail_frac": 0.203125,
+   "buffer": 78,
+   "steps": 500,
+   "l_stab": 0.00012011080980300903,
+   "l_obs": null,
+   "obs_weight": null,
+   "val_force_mae": 0.0015390027540701408
+  }
+ ],
+ "optimizer": {
+  "source": null,
+  "initial": {
+   "state_count": 0,
+   "step_min": null,
+   "step_max": null,
+   "learning_rates": [
+    1e-05
+   ]
+  },
+  "final": {
+   "state_count": 121,
+   "step_min": 1500.0,
+   "step_max": 1500.0,
+   "learning_rates": [
+    1e-05
+   ]
+  }
+ },
+ "budget": {
+  "planned_updates": 1500,
+  "attempted_updates": 1500,
+  "retained_updates": 1500,
+  "complete": true
+ }
+}
