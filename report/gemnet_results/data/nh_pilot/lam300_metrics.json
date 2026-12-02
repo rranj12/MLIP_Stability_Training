@@ -1,0 +1,24 @@
+{
+ "energy_mae_kcal_mol": 0.1413890523189926,
+ "force_mae_kcal_mol_A": 0.035318551007375715,
+ "temperature": 500.0,
+ "checkpoint": "/root/repo/results/gemnet_support/naphthalene-nh-pilot-20261201-v1/sweep/naphthalene_gemnet_t/train/lam300/naphthalene_gemnet_t_seed0/ckpt.pt",
+ "bond_check_every_fs": 0.5,
+ "support": {
+  "median_tau_ps": 10.224,
+  "mean_tau_ps": 12.835171875
+ },
+ "support_reference_split": "train",
+ "support_margin_A": 0.5,
+ "hidden_distortion_fraction": 0.0,
+ "combined": {
+  "median_tau_ps": 10.224,
+  "mean_tau_ps": 12.835171875
+ },
+ "bond_only": {
+  "median_tau_ps": 10.224,
+  "mean_tau_ps": 12.835171875
+ },
+ "n_stable_frames": 16462,
+ "hr_mae": 0.05003509925413492
+}

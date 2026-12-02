@@ -1,6 +1,26 @@
 # GemNet-T aspirin pretraining
 
-**Current status:** the user-authorized overnight extension finished December 1
+**Current status:** paused at the user's request December 1 at 21:16 PST.
+App [ap-fw2PYVUoHHUBrjMT7JprEo](https://modal.com/apps/rishabh12ranjan/main/ap-fw2PYVUoHHUBrjMT7JprEo)
+is stopped with zero tasks. Latest complete and best checkpoint is epoch 143:
+**4.735419 meV/Å** validation force MAE, LR 0.000512, and 41.74 cumulative
+training hours. The incomplete epoch 144 was interrupted; resume from
+`checkpoints/epoch0143/resume.pt` in the aspirin run directory.
+Raw/EMA checkpoints were downloaded and verified; the report is local
+`results/reproduce/fane_gemnet_t_aspirin/full_seed0/pause_epoch0143_verification.json`.
+The interrupted segment retains its full reservation conservatively. Ledger
+status is `paused`; further training needs an explicit authorized budget update.
+
+The preceding five-hour allocation finished December 1 at approximately
+17:02 PST at epoch 134. Best validation force MAE is **4.792691 meV/Å at epoch
+132**; latest is 4.815595 at epoch 134. It added 12 epochs and 4.02 training hours
+within the five-hour cap. Cumulative training is 37.98 hours; LR remains 0.000512.
+The app is stopped with zero tasks:
+[ap-vzizZGMaGN3OzWgEECbjp9](https://modal.com/apps/rishabh12ranjan/main/ap-vzizZGMaGN3OzWgEECbjp9).
+The complete-epoch reserve stopped training before the remaining budget could
+be overrun. Best and latest raw/EMA checkpoints were downloaded and verified.
+
+The preceding user-authorized overnight extension finished December 1
 at approximately 07:16 PST, at epoch 122 with best validation force MAE
 **5.080220 meV/Å**. It added 32 epochs and 11.02 training hours within the
 12-hour cap; cumulative training is 33.96 hours. The app is stopped with zero tasks.
@@ -81,36 +101,38 @@ LMDB/NPZ agreement and upstream loader lengths. Data lives under
 No MD evaluation is started automatically. The existing `evaluate` entrypoint
 still targets naphthalene; aspirin evaluation is outside this pretraining setup.
 
-## Validation
+## Verification through epoch 134
 
 Offline launcher tests cover aspirin config/output routing, preparation before
 training, continuation dispatch, duplicate-run refusal, and recipe equality.
 The shared trainer is unchanged, preserving naphthalene's continuation identity.
 Actual aspirin archive validation and final checkpoint verification passed.
 The saved raw/EMA weights and optimizer tensors are finite; all 121 optimizer
-states are at update 1,158,878. Scheduler epoch 122, RNG state, elapsed time,
+states in the latest checkpoint are at update 1,272,866. Scheduler epoch 134,
+RNG state, elapsed time,
 validation metrics and continuation hash match the final progress record.
 
-All 122 epoch records were consolidated from three segment logs, including epoch
+All 134 epoch records were consolidated from four segment logs, including epoch
 87 at the segment transition. Replaying the native plateau rule matches every
 recorded LR: 0.001 initially, 0.0008 after epoch 66, 0.00064 after epoch 86,
 and 0.000512 after epoch 121. Each reduction followed six consecutive
 non-improving validations. No manual LR changes were made. Final validation
-weighted loss is 10.1801; mean logged training loss is 20.2979. These are
+weighted loss is 9.6246; mean logged training loss is 19.1875. These are
 validation results, not test-set results.
 
-The budget ledger accounts for 122,651.559 seconds (34.0699 hours), including
-overhead, against the extended 126,050.989-second cap. The remaining 3,399 seconds were below
+The budget ledger accounts for 137,283.551 seconds (38.1343 hours), including
+overhead, against the extended 140,651.559-second cap. The remaining 3,368 seconds were below
 the conservative next-epoch allowance plus overhead, so the run stopped cleanly.
-Training time recorded in the checkpoint is 122,238.560 seconds (33.9552 hours).
-The extension added 39,659.326 training seconds (11.0165 hours) and used 11.0557
-accounted hours of its 12-hour allocation.
+Training time recorded in the checkpoint is 136,727.061 seconds (37.9797 hours).
+The latest extension added 14,488.501 training seconds (4.0246 hours) and used
+4.0644 accounted hours of its five-hour allocation.
 
 The selected checkpoint is
-`/vol/results/reproduce/fane_gemnet_t_aspirin/full_seed0/md17-aspirin_10k_gemnet_t_seed0/checkpoints/epoch0122/ema.pt`
-on Modal volume `mlipstab`; the adjacent `resume.pt` contains full training state.
+`/vol/results/reproduce/fane_gemnet_t_aspirin/full_seed0/md17-aspirin_10k_gemnet_t_seed0/checkpoints/epoch0132/ema.pt`
+on Modal volume `mlipstab`. Continue training from `epoch0134/resume.pt` in the
+same checkpoints directory to retain the latest optimizer/scheduler/RNG state.
 Local copies, complete JSON/CSV history, `training_curves.png`, and
-`extension_final_verification.json` are under the ignored
+`extension_20261201_final_verification.json` are under the ignored
 `results/reproduce/fane_gemnet_t_aspirin/full_seed0/` directory.
 
 Verification: eleven offline launcher tests (including extension accounting and

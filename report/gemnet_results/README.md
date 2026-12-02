@@ -1,8 +1,7 @@
 # GemNet-T / naphthalene: Stage A vs Fu et al., and why the margin loss has not helped yet
 
 Working notes from 2026-12-01, written for review. One pretrained model (seed 0, epoch-260 EMA,
-sha256 `30ec6766…`), so every number below is from a single model. The Nosé–Hoover pilot in
-Section 5 was **still scoring** when this was written; its table is interim.
+sha256 `30ec6766…`), so every number below is from a single model.
 
 ## Summary
 
@@ -18,8 +17,9 @@ Section 5 was **still scoring** when this was written; its table is interim.
   arms differed by 5 vs 6–10 failures out of 64 (p ≥ 0.17).
 - **Mining and scoring now run under Nosé–Hoover in the Stage B backend**, validated against the
   Fu-style runs (60 of 64 Stage A replicas collapse within 40 ps, median 15 ps).
-- **A corrected three-arm pilot (λ = 0, 30, 300) so far shows no benefit from the margin term**,
-  and λ = 300 looks worse, even though its margin loss went to zero during training.
+- **A corrected three-arm pilot (λ = 0, 30, 300) shows no benefit from the margin term.** λ = 30
+  matches the control (median 15.7 vs 16.1 ps); λ = 300 is worse (10.5 ps, p = 0.001), even
+  though its margin loss went to zero during training.
 - **A different loss moved the spikes in a quick test:** an energy *ceiling* on the spike frame
   shrank spikes it was never trained on by 25–30×, with force error unchanged. No MD has been run
   with it yet.
@@ -87,11 +87,12 @@ Median 15.0 ps vs 13.4 ps. 57 of 60 failures move atoms more than 2 Å in one st
 Differences from the Fu runs: starting velocities are rescaled to exactly 500 K, and a restarted
 replica replays the same trajectory (no noise). Data: `data/nh_backend_validation.json`.
 
-## 5. Nosé–Hoover pilot: λ = 0, 30, 300 (interim, 20:48 PST)
+## 5. Nosé–Hoover pilot: λ = 0, 30, 300
 
 Config `configs/sweep/gemnet_support_nh.yml`, campaign `naphthalene-nh-pilot-20261201-v1`.
 Option 1 detector, 3 cycles × 500 updates, 128 mining replicas, 16 pairs and 8 labeled frames per
-update, scoring on 64 tune starts for up to 40 ps under Nosé–Hoover.
+update, scoring on 64 tune starts for up to 40 ps under Nosé–Hoover (same starts and starting
+velocities in every arm).
 
 Training:
 
@@ -104,18 +105,34 @@ Training:
 Every mining cycle in every arm reached 20% failed replicas at 9–11 ps; about 80% of mined
 failures are one-step blow-ups.
 
-Scoring so far (failed of 64; runs not finished):
+Scoring (failed of 64):
 
-| λ | By 5 ps | By 10 ps | By 15 ps | Latest |
-|---|---|---|---|---|
-| 0 | 0 | 11 | 27 | 38 at 18.1 ps |
-| 30 | 2 | 12 | 30 | 31 at 15.4 ps |
-| 300 | 3 | 24 | — | 41 at 14.2 ps |
+| λ | By 5 ps | 10 ps | 15 ps | 20 ps | 30 ps | 40 ps | Median (ps) |
+|---|---|---|---|---|---|---|---|
+| 0 | 1 | 13 | 30 | 44 | 61 | 63 | 16.1 |
+| 30 | 2 | 12 | 31 | 40 | 58 | 63 | 15.7 |
+| 300 | 4 | 29 | 42 | 54 | 63 | 63 | 10.5 |
 
-Reading: λ = 0 and λ = 30 are indistinguishable and look like the untrained model. λ = 300 fully
-satisfied its margin and fails faster. Final counts, survival medians, h(r) and the selection
-step are still to be added. The λ = 300 arm was preempted once before any update and restarted
-from the same weights, config and seed.
+| λ | Force error, tune (meV/Å) | Energy error (meV) | h(r) error | Hidden distortion | One-step blow-ups |
+|---|---|---|---|---|---|
+| 0 | 1.519 | 4.9 | 0.059 | 0 | 58 / 63 |
+| 30 | 1.522 | 6.1 | 0.057 | 0 | 59 / 63 |
+| 300 | 1.532 | 6.1 | 0.050 | 0 | 55 / 63 |
+
+- **λ = 30 vs control:** no difference. 36 of 64 replicas outlast their control twin (sign test
+  p = 0.38); failures by 10 ps are 12 vs 13.
+- **λ = 300 vs control:** worse. Only 18 of 64 outlast their twin (p = 0.001), median paired
+  difference −4.5 ps, failures by 10 ps 29 vs 13 (Fisher p = 0.005).
+- **λ = 0 vs untrained:** 63 of 64 fail with a median of 16.1 ps, against 60 of 64 and 15.0 ps for
+  Stage A in Section 4 (different start frames), so extra training alone changes nothing.
+- The margin term was not too weak: at λ = 300 it was fully satisfied and force error stayed
+  within 1% of the control at the end.
+- Bond-only and combined failure times coincide in every arm; nothing twists.
+
+The λ = 300 arm was preempted once before any update and restarted from the same weights, config
+and seed. Because of that, the campaign driver marked the tune phase failed and did not write its
+automatic selection; the comparison above was computed from each arm's `stability.npz`
+(`data/nh_pilot/`). The h(r) values come from at most 40 ps per replica.
 
 Not in this pilot: a bond-only margin arm, a Stage A arm on tune frames, 100 labeled frames per
 update, more than one pretrained model, aspirin, and the 300 ps Fu-style test.
