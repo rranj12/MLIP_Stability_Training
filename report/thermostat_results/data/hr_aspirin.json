@@ -756,6 +756,23 @@
    "1.0": null
   }
  },
+ "nh_margin_lam0.003_seed0/rep123_init857": {
+  "trimmed_frames": 0,
+  "hr_mae": 0.10713332140586151,
+  "frames": 1816,
+  "window_hr_mae": {
+   "0-10ps": 0.07471870514729315,
+   "10-50ps": 0.07667949904213862
+  },
+  "bond_failure_ps": 90.75,
+  "termination_status": "bond_failure",
+  "simulated_ps": 90.75,
+  "strict_failure_ps": {
+   "0.3": 35.55,
+   "0.5": 35.55,
+   "1.0": 35.55
+  }
+ },
  "nh_margin_lam0.003_seed0/rep124_init4385": {
   "trimmed_frames": 1703,
   "hr_mae": 0.26835650763723495,
@@ -844,6 +861,25 @@
    "1.0": 52.2
   }
  },
+ "nh_margin_lam0.003_seed1/rep124_init4385": {
+  "trimmed_frames": 0,
+  "hr_mae": 0.016641216272875736,
+  "frames": 6001,
+  "window_hr_mae": {
+   "0-10ps": 0.0743168519035339,
+   "10-50ps": 0.03999590404640847,
+   "50-150ps": 0.024604409384476514,
+   "150-300ps": 0.020803335502116
+  },
+  "bond_failure_ps": null,
+  "termination_status": "horizon_reached",
+  "simulated_ps": 300.0,
+  "strict_failure_ps": {
+   "0.3": 24.5,
+   "0.5": 24.5,
+   "1.0": null
+  }
+ },
  "nh_margin_lam0.003_seed1/rep125_init1428": {
   "trimmed_frames": 0,
   "hr_mae": 0.024272392121968668,
@@ -930,6 +966,24 @@
    "0.3": 29.6,
    "0.5": 29.6,
    "1.0": null
+  }
+ },
+ "nh_margin_lam0.003_seed2/rep125_init1428": {
+  "trimmed_frames": 0,
+  "hr_mae": 0.1362713143918632,
+  "frames": 3044,
+  "window_hr_mae": {
+   "0-10ps": 0.07819718920169257,
+   "10-50ps": 0.050566321644751513,
+   "50-150ps": 0.1954962233291574
+  },
+  "bond_failure_ps": 152.15,
+  "termination_status": "bond_failure",
+  "simulated_ps": 152.15,
+  "strict_failure_ps": {
+   "0.3": 54.1,
+   "0.5": 54.2,
+   "1.0": 66.3
   }
  },
  "nh_margin_lam0.003_seed2/rep126_init6672": {
@@ -1410,6 +1464,40 @@
    "0.3": 113.0,
    "0.5": 113.0,
    "1.0": 113.0
+  }
+ },
+ "nh_support_lam0.003_seed2/rep123_init857": {
+  "trimmed_frames": 0,
+  "hr_mae": 0.03288920218952491,
+  "frames": 1517,
+  "window_hr_mae": {
+   "0-10ps": 0.07776180729864551,
+   "10-50ps": 0.04103175155910162
+  },
+  "bond_failure_ps": null,
+  "termination_status": "temperature_guard",
+  "simulated_ps": 75.8255,
+  "strict_failure_ps": {
+   "0.3": 71.0,
+   "0.5": 71.0,
+   "1.0": 71.1
+  }
+ },
+ "nh_support_lam0.003_seed2/rep124_init4385": {
+  "trimmed_frames": 0,
+  "hr_mae": 0.03210837066393943,
+  "frames": 1703,
+  "window_hr_mae": {
+   "0-10ps": 0.08700751398183734,
+   "10-50ps": 0.04739313127714694
+  },
+  "bond_failure_ps": 85.10000000000001,
+  "termination_status": "bond_failure",
+  "simulated_ps": 85.10000000000001,
+  "strict_failure_ps": {
+   "0.3": 79.85,
+   "0.5": 84.25,
+   "1.0": 84.95
   }
  },
  "nh_support_lam0.003_seed2/rep125_init1428": {

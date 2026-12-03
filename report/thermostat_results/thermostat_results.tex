@@ -106,8 +106,6 @@ ethanol is not tabled. It is a useful sanity check: the rule does not add a marg
 \section{Results}
 \noindent\sel\ = $\lambda$ selected by the rule. Force error: Stage A on test frames, others on tune frames (Langevin
 control and plain margin: mean of 2 seeds). \textcolor{gray}{Grey rows}: excluded by the 5\% force limit or not selected.
-$^\dagger$Aspirin Nos\'e--Hoover $\lambda=0.003$ rows: 5 runs are being re-run (incomplete trajectories); numbers use the
-12--13 complete runs.
 
 \begin{center}
 \small
@@ -126,8 +124,8 @@ Training & Model & Force & Bond rule & Strict & Hidden & \multicolumn{2}{c}{h(r)
  & Option 1, $\lambda=0.001$\sel & 37.6 & 190, 6/15 & 90 & 40\% & 0.04 & 0.09 \\
 \midrule
 \multirow{5}{*}{Nos\'e--Hoover} & $\lambda=0$ control & 36.8 & 63, 0/15 & 41 & 19\% & 0.06 & 0.09 \\
- & Margin, $\lambda=0.003$\sel$^\dagger$ & 37.8 & 151, 3/12 & 37 & \bad{72\%} & 0.10 & 0.10 \\
- & Option 1, $\lambda=0.003$\sel$^\dagger$ & 37.1 & 128, 1/13 & 88 & \good{16\%} & 0.04 & 0.08 \\
+ & Margin, $\lambda=0.003$\sel & 37.8 & 157, 4/15 & 36 & \bad{74\%} & 0.10 & 0.09 \\
+ & Option 1, $\lambda=0.003$\sel & 37.1 & 122, 1/15 & 84 & \good{15\%} & 0.04 & 0.08 \\
  & \textcolor{gray}{Margin, $\lambda=0.01$} & \bad{39.7} & 244, 8/15 & 20 & \bad{80\%} & 0.06 & 0.09 \\
  & \textcolor{gray}{Option 1, $\lambda=0.01$} & 38.4 & \good{254, 9/15} & \good{192} & 29\% & \good{0.03} & 0.08 \\
 \bottomrule
@@ -173,11 +171,11 @@ Option~1. A tall column of circles over a low column of squares means the model 
   \item \textbf{Fine-tuning alone does nothing.} The $\lambda=0$ controls match Stage A on every metric (aspirin bond
         rule 48--63 vs 61~ps; naphthalene 23--26 vs 25~ps). Every gain below is caused by the margin loss.
   \item \textbf{The plain margin wins Fu's test mostly by hiding distortion.} Bond-rule survival rises 4--10$\times$
-        (aspirin 48--63 $\to$ 151--244~ps; naphthalene 23--26 $\to$ 131--264~ps), but 72--85\% of that time the molecule is
+        (aspirin 48--63 $\to$ 157--244~ps; naphthalene 23--26 $\to$ 131--264~ps), but 72--85\% of that time the molecule is
         already distorted, and strict-check survival does not improve (20--37~ps vs 41~ps aspirin control; 24--33 vs
         20--21~ps naphthalene control).
   \item \textbf{Option 1 is what actually makes simulations last longer.} It is the only model that raises strict-check
-        survival (except Nos\'e--Hoover $\lambda=0.003$ on naphthalene, below): aspirin 88--192~ps vs 41~ps for the control (2--5$\times$), naphthalene 86--93~ps vs 20--21~ps
+        survival (except Nos\'e--Hoover $\lambda=0.003$ on naphthalene, below): aspirin 84--192~ps vs 41~ps for the control (2--5$\times$), naphthalene 86--93~ps vs 20--21~ps
         (about 4$\times$). Its hidden distortion is low (2--40\% vs 72--85\% for the plain margin).
   \item \textbf{Best model: Option 1 at $\lambda=0.01$, Nos\'e--Hoover-trained.} On aspirin it is best on three of five
         metrics: bond rule 254~ps (9/15 reach 300), strict check 192~ps (5/15 reach 300), h(r) 0.03 (control 0.06), at a
@@ -204,7 +202,7 @@ Option~1. A tall column of circles over a low column of squares means the model 
 \subsection*{Langevin vs.\ Nos\'e--Hoover training}
 \begin{itemize}
   \item \textbf{At the selected $\lambda$, Langevin training worked at least as well.} Option 1: aspirin strict check
-        90~ps (Langevin) vs 88~ps (NH); naphthalene 86~ps vs 22~ps.
+        90~ps (Langevin) vs 84~ps (NH); naphthalene 86~ps vs 22~ps.
   \item \textbf{Nos\'e--Hoover training needs a stronger margin.} At its selected $\lambda=0.003$, NH-trained Option 1
         did nothing on naphthalene (27~ps bond rule, 22~ps strict, same as control). At $\lambda=0.01$ it worked
         (93~ps strict), and on aspirin it gave the best model overall.
