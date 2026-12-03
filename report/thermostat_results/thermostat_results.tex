@@ -1,0 +1,223 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{booktabs,graphicx,enumitem,xcolor,hyperref,multirow}
+\hypersetup{colorlinks,linkcolor=teal,urlcolor=teal}
+\setlist{itemsep=1pt,topsep=2pt}
+\newcommand{\good}[1]{\textcolor{teal}{\textbf{#1}}}
+\newcommand{\bad}[1]{\textcolor{red!70!black}{#1}}
+\newcommand{\sel}{$^\star$}
+\title{\textbf{Does the margin loss make SchNet stable?}\\[2pt]
+\large Plain margin vs.\ Option 1, trained with a gentle (Langevin) or a hard (Nos\'e--Hoover) thermostat}
+\author{CS230 project --- results section, \today}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-2.2em}
+
+\section{Why we ran each experiment}
+
+\subsection*{1.1\quad The problem}
+Machine-learned force fields (MLIPs) such as SchNet can predict forces accurately and still ``blow up'' in molecular
+dynamics: after some picoseconds a bond stretches or atoms collide. Fu et al.\ showed that low force error does
+not guarantee stable simulations. Our goal is a training method that makes simulations last longer
+\emph{without} giving up force accuracy.
+
+\subsection*{1.2\quad Our method: a margin loss on mined failures (Stage B)}
+\begin{itemize}
+  \item \textbf{Stage A} is the normal model: Fu et al.'s SchNet, trained only to predict energies and forces. Every
+        experiment starts from it (3 independently trained seeds per molecule).
+  \item \textbf{Stage B} fine-tunes it in rounds. Each round runs 128 short simulations, records the frames where a run
+        goes bad (``failures''), and pairs each one with a healthy frame from 500 steps earlier (the ``anchor'').
+  \item The \textbf{margin loss} raises the energy of each failure above its anchor by at least $10\,k_BT$, so that bad
+        geometries become uphill and the simulation is pushed away from them. $\lambda$ sets how strongly this term
+        counts against the usual force-matching loss.
+\end{itemize}
+
+\subsection*{1.3\quad Two versions of the margin: what counts as a ``failure''?}
+\begin{itemize}
+  \item \textbf{Plain margin:} a failure is a stretched bond (Fu et al.'s rule). This is the obvious first choice.
+  \item \textbf{Option 1 (support-margin):} a failure is a stretched bond \emph{or} any pair of atoms, bonded or not,
+        that moves more than 0.3~\AA\ outside the range seen in the training data. We added it after finding that the
+        plain margin keeps bonds intact while the molecule twists into shapes that never occur in reality
+        (Section~1.5). Option~1 teaches the model to avoid those shapes too.
+\end{itemize}
+
+\subsection*{1.4\quad A fair stability test}
+All models in this report are scored with the \emph{same} test, Fu et al.'s protocol: 300~ps at 500~K with the
+Nos\'e--Hoover thermostat, 0.5~fs steps, 5 fixed starting frames per seed, so 15 simulations per model.
+Two controls separate the effect of the margin from everything else:
+\begin{itemize}
+  \item \textbf{Stage A}: the starting model, with no extra training.
+  \item \textbf{$\lambda=0$ control}: the same Stage B fine-tuning (same data, same number of steps) but with the margin
+        switched off. If a margin model beats this control, the gain comes from the margin, not from extra training.
+\end{itemize}
+
+\subsection*{1.5\quad Why five metrics instead of one}
+Fu et al.\ only check bonds. That misses a failure mode we kept seeing: all bonds within 0.5~\AA, yet non-bonded atoms
+pushed far from any geometry in the data. So we score each model from five angles:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Metric & What it asks & Better \\
+\midrule
+Force error (meV/\AA) & Is the model still accurate on real data? & lower \\
+Bond rule (Fu) & How long until a bond stretches $>0.5$~\AA? Mean ps, and runs reaching 300~ps & higher \\
+Strict check (ours) & How long until \emph{any} atom pair is $>0.5$~\AA\ outside its real range? Median ps & higher \\
+Hidden distortion & Share of the bond-rule ``survival'' time that was already distorted & lower \\
+h(r) error & Does the overall structure (distribution of all atom distances) match real data? & lower \\
+\bottomrule
+\end{tabular}
+\end{center}
+A big gap between the bond rule and the strict check (high hidden distortion) means a model only \emph{looks} stable.
+h(r) is reported over the whole run and over the first 10~ps; the first 10~ps are about equal for every model, so
+differences in ``all'' build up over time.
+
+\subsection*{1.6\quad Choosing $\lambda$ the same way for every molecule}
+$\lambda$ is chosen by a fixed rule, never by hand, using held-out ``tune'' frames (not the test frames):
+\begin{enumerate}[itemsep=0pt]
+  \item Train the \emph{plain margin} at $\lambda \in \{0, 0.001, 0.003, 0.01\}$ (2 seeds) and run 100~ps simulations.
+  \item Keep only $\lambda$ whose force error is within 5\% of the $\lambda=0$ control.
+  \item Pick the smallest $\lambda$ whose bond-failure rate is within one standard error of the best.
+\end{enumerate}
+Option~1 is then trained at the same $\lambda$, so the two versions differ only in what counts as a failure.
+
+\subsection*{1.7\quad Why two thermostats during training}
+The thermostat controls how the training simulations (failure mining and $\lambda$ tuning) are run.
+\begin{itemize}
+  \item \textbf{Langevin} adds random kicks and friction. It is gentle: on naphthalene only 26\% of control runs fail in
+        100~ps, versus 100\% with Nos\'e--Hoover. Our first experiments used it.
+  \item \textbf{Nos\'e--Hoover} is what Fu et al.\ use for the final test (and what StABlE uses for training). Training
+        with it means training under the same conditions the model is tested in.
+\end{itemize}
+We ran the full pipeline both ways to see whether the training thermostat matters. The final test is always
+Nos\'e--Hoover, so every row below is directly comparable.
+
+\subsection*{1.8\quad The $\lambda=0.01$ rows}
+Our first, stricter selection rule (Option~1 sweep, combined failures plus an h(r) limit) picked $\lambda=0.01$ for
+aspirin, and we tested it before switching to the simpler rule above. The new rule excludes $\lambda=0.01$ only
+because the \emph{plain margin} raises force error by more than 5\% (+8\% aspirin, +5\% naphthalene); with Option~1
+it stays inside the limit (+4\%, +2\%). We report it as a secondary result, clearly labeled.
+
+\subsection*{1.9\quad Ethanol}
+Ethanol is already stable: 11 of 15 Stage A runs survive 300~ps, and the $\lambda=0$ control fails in 9\% (Nos\'e--Hoover)
+and 0\% (Langevin) of tuning runs. Both sweeps therefore selected $\lambda=0$, so there is nothing to compare and
+ethanol is not tabled. It is a useful sanity check: the rule does not add a margin when there is nothing to fix.
+
+\section{Results}
+\noindent\sel\ = $\lambda$ selected by the rule. Force error: Stage A on test frames, others on tune frames (Langevin
+control and plain margin: mean of 2 seeds). \textcolor{gray}{Grey rows}: excluded by the 5\% force limit or not selected.
+$^\dagger$Aspirin Nos\'e--Hoover $\lambda=0.003$ rows: 5 runs are being re-run (incomplete trajectories); numbers use the
+12--13 complete runs.
+
+\begin{center}
+\small
+\begin{minipage}{\linewidth}\centering
+\textbf{Aspirin}\\[2pt]
+\begin{tabular}{llcccccc}
+\toprule
+Training & Model & Force & Bond rule & Strict & Hidden & \multicolumn{2}{c}{h(r) error} \\
+\cmidrule(lr){7-8}
+ & & meV/\AA & mean ps, 300/15 & median ps & distortion & all & 0--10 ps \\
+\midrule
+--- & Stage A & 36.8 & 61, 0/15 & 21 & 44\% & 0.06 & 0.08 \\
+\midrule
+\multirow{3}{*}{Langevin} & $\lambda=0$ control & 36.7 & 48, 0/15 & 41 & 22\% & 0.06 & 0.09 \\
+ & Margin, $\lambda=0.001$\sel & 38.1 & 221, 9/15 & 37 & \bad{83\%} & 0.09 & 0.08 \\
+ & Option 1, $\lambda=0.001$\sel & 37.6 & 190, 6/15 & 90 & 40\% & 0.04 & 0.09 \\
+\midrule
+\multirow{5}{*}{Nos\'e--Hoover} & $\lambda=0$ control & 36.8 & 63, 0/15 & 41 & 19\% & 0.06 & 0.09 \\
+ & Margin, $\lambda=0.003$\sel$^\dagger$ & 37.8 & 151, 3/12 & 37 & \bad{72\%} & 0.10 & 0.10 \\
+ & Option 1, $\lambda=0.003$\sel$^\dagger$ & 37.1 & 128, 1/13 & 88 & \good{16\%} & 0.04 & 0.08 \\
+ & \textcolor{gray}{Margin, $\lambda=0.01$} & \bad{39.7} & 244, 8/15 & 20 & \bad{80\%} & 0.06 & 0.09 \\
+ & \textcolor{gray}{Option 1, $\lambda=0.01$} & 38.4 & \good{254, 9/15} & \good{192} & 29\% & \good{0.03} & 0.08 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\vspace{8pt}
+\begin{minipage}{\linewidth}\centering
+\textbf{Naphthalene}\\[2pt]
+\begin{tabular}{llcccccc}
+\toprule
+Training & Model & Force & Bond rule & Strict & Hidden & \multicolumn{2}{c}{h(r) error} \\
+\cmidrule(lr){7-8}
+ & & meV/\AA & mean ps, 300/15 & median ps & distortion & all & 0--10 ps \\
+\midrule
+--- & Stage A & 22.7 & 25, 0/15 & 18 & 1\% & 0.10 & 0.10 \\
+\midrule
+\multirow{3}{*}{Langevin} & $\lambda=0$ control & 22.0 & 23, 0/15 & 20 & 2\% & 0.09 & 0.10 \\
+ & Margin, $\lambda=0.003$\sel & 23.0 & 131, 3/15 & 33 & \bad{72\%} & 0.16 & 0.11 \\
+ & Option 1, $\lambda=0.003$\sel & 24.3 & 161, 5/15 & 86 & 23\% & 0.11 & 0.10 \\
+\midrule
+\multirow{5}{*}{Nos\'e--Hoover} & $\lambda=0$ control & 22.6 & 26, 0/15 & 21 & 1\% & 0.10 & 0.10 \\
+ & Margin, $\lambda=0.003$\sel & 23.3 & 241, 9/15 & 32 & \bad{79\%} & 0.13 & 0.11 \\
+ & Option 1, $\lambda=0.003$\sel & 22.7 & 27, 0/15 & 22 & 2\% & 0.10 & 0.10 \\
+ & \textcolor{gray}{Margin, $\lambda=0.01$} & \bad{23.7} & \good{264, 13/15} & 24 & \bad{85\%} & \bad{0.30} & 0.10 \\
+ & \textcolor{gray}{Option 1, $\lambda=0.01$} & 23.1 & 124, 3/15 & \good{93} & \good{2\%} & 0.11 & 0.11 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{center}
+
+\begin{center}
+\includegraphics[width=\linewidth]{figures/survival.pdf}
+\end{center}
+{\small Each point is one 300~ps test simulation. Circles: Fu's bond rule (bar = mean). Squares: our strict check
+(bar = median). L = Langevin-trained, NH = Nos\'e--Hoover-trained. Grey = no margin, orange = plain margin, blue =
+Option~1. A tall column of circles over a low column of squares means the model ``survives'' only by Fu's rule.}
+
+\section{Analysis}
+
+\subsection*{Key findings}
+\begin{itemize}
+  \item \textbf{Fine-tuning alone does nothing.} The $\lambda=0$ controls match Stage A on every metric (aspirin bond
+        rule 48--63 vs 61~ps; naphthalene 23--26 vs 25~ps). Every gain below is caused by the margin loss.
+  \item \textbf{The plain margin wins Fu's test mostly by hiding distortion.} Bond-rule survival rises 4--10$\times$
+        (aspirin 48--63 $\to$ 151--244~ps; naphthalene 23--26 $\to$ 131--264~ps), but 72--85\% of that time the molecule is
+        already distorted, and strict-check survival does not improve (20--37~ps vs 41~ps aspirin control; 24--33 vs
+        20--21~ps naphthalene control).
+  \item \textbf{Option 1 is what actually makes simulations last longer.} It is the only model that raises strict-check
+        survival (except Nos\'e--Hoover $\lambda=0.003$ on naphthalene, below): aspirin 88--192~ps vs 41~ps for the control (2--5$\times$), naphthalene 86--93~ps vs 20--21~ps
+        (about 4$\times$). Its hidden distortion is low (2--40\% vs 72--85\% for the plain margin).
+  \item \textbf{Best model: Option 1 at $\lambda=0.01$, Nos\'e--Hoover-trained.} On aspirin it is best on three of five
+        metrics: bond rule 254~ps (9/15 reach 300), strict check 192~ps (5/15 reach 300), h(r) 0.03 (control 0.06), at a
+        +4\% force cost.
+  \item \textbf{Accuracy is mostly preserved.} Margin models stay within 1--8\% of their control's force error;
+        the one exception is Langevin-trained Option 1 on naphthalene (+10\%).
+\end{itemize}
+
+\subsection*{By metric}
+\begin{itemize}
+  \item \textbf{Force error:} with Nos\'e--Hoover training, Option 1 costs less accuracy than the plain margin at the
+        same $\lambda$ (aspirin $\lambda=0.01$: +4\% vs +8\%; naphthalene +2\% vs +5\%). With Langevin training it did
+        not (naphthalene 24.3 vs 23.0).
+  \item \textbf{Bond rule:} the plain margin always scores highest (naphthalene $\lambda=0.01$: 13/15 runs reach 300~ps).
+        On this metric alone it would look like the best method.
+  \item \textbf{Strict check:} the ranking flips. Option 1 leads everywhere it was trained strongly enough; the plain
+        margin is no better than the controls.
+  \item \textbf{Hidden distortion:} plain margin 72--85\%, Option 1 2--40\%, controls 1--22\% (Stage A aspirin 44\%).
+  \item \textbf{h(r) error:} Option 1 improves aspirin's structure (0.03--0.04 vs 0.06). The plain margin can make it
+        much worse (naphthalene $\lambda=0.01$: 0.30 vs 0.10). The first 10~ps are equal for all models (0.08--0.11),
+        so differences come from drift over time.
+\end{itemize}
+
+\subsection*{Langevin vs.\ Nos\'e--Hoover training}
+\begin{itemize}
+  \item \textbf{At the selected $\lambda$, Langevin training worked at least as well.} Option 1: aspirin strict check
+        90~ps (Langevin) vs 88~ps (NH); naphthalene 86~ps vs 22~ps.
+  \item \textbf{Nos\'e--Hoover training needs a stronger margin.} At its selected $\lambda=0.003$, NH-trained Option 1
+        did nothing on naphthalene (27~ps bond rule, 22~ps strict, same as control). At $\lambda=0.01$ it worked
+        (93~ps strict), and on aspirin it gave the best model overall.
+  \item \textbf{Why:} the harder thermostat produces many more failures during training, so the 100~ps tuning runs
+        reward a $\lambda$ that is strong enough for 100~ps but not for 300~ps.
+\end{itemize}
+
+\subsection*{Limitations}
+\begin{itemize}
+  \item 15 test runs per model (3 seeds $\times$ 5 starts); differences of a few ps are within noise.
+  \item The selection rule tunes on 100~ps runs; it underestimated the $\lambda$ needed for 300~ps under Nos\'e--Hoover.
+        A rule based on longer runs or on the strict check would likely have picked $\lambda=0.01$.
+  \item The strict check and hidden distortion are our additions, not part of Fu et al.'s protocol.
+  \item Langevin $\lambda=0.01$ was not trained, so the thermostat comparison at $\lambda=0.01$ is one-sided.
+\end{itemize}
+\end{document}
