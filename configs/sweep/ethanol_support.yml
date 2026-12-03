@@ -1,0 +1,7 @@
+# Option 1 (support-margin) on ethanol with Langevin mining, at the λ selected by ethanol_fu.
+includes: [ethanol_fu.yml]
+name: ethanol_support
+defaults:
+  train:
+    overrides:
+      detect: {pair_margin: 0.3}

@@ -227,3 +227,63 @@ def sweep(config: str = "configs/sweep/lambda.yml", phase: str = "tune", force: 
         print(f"sweep driver call: {call.object_id}")
     else:
         sweep_driver.remote(config, phase, force)
+
+
+# ---------------------------------------------------------------- unattended follow-up
+def _wait(path, poll_s=300):
+    import time
+    while not Path(path).exists():
+        time.sleep(poll_s)
+        volume.reload()
+
+
+def _train_then_test(molecule, sweep_sel, opt1_cfg, margin_cfg, opt1_name, margin_name, tags):
+    """Wait for sweep_sel/selection.json, train Option 1 (seeds 0-2) and the plain margin (seed 2) at the
+    selected λ, then start the Fu 300 ps tests on CPU (fane-md17-md::launch, deployed)."""
+    import json
+    _wait(f"/vol/results/sweeps/{sweep_sel}/selection.json")
+    lam = json.loads(Path(f"/vol/results/sweeps/{sweep_sel}/selection.json").read_text())["selected"][f"{molecule}_schnet"]
+    print(molecule, sweep_sel, "selected λ =", lam, flush=True)
+    if lam == 0:
+        return f"{molecule}: λ = 0 selected, nothing to train"
+    run = lambda cfg, seed: ["run-one", "--config", cfg, "--system", f"{molecule}_schnet", "--stage", "tune",
+                             "--lam", f"{lam:g}", "--seed", str(seed)]
+    jobs = [run(opt1_cfg, s) for s in (0, 1, 2)] + [run(margin_cfg, s) for s in (0, 1, 2)]
+    for job, res in zip(jobs, sweep_job.map(jobs, return_exceptions=True)):
+        print("FAILED:" if isinstance(res, Exception) else "done:", " ".join(job), flush=True)
+    volume.reload()
+    ckpt = lambda name: f"/vol/results/sweeps/{name}/{molecule}_schnet/train/lam{lam:g}/{molecule}_schnet_seed{{seed}}/ckpt.pt"
+    opt1_tag, margin_tag = tags(lam)
+    extra = f"{opt1_tag}={ckpt(opt1_name)},{margin_tag}={ckpt(margin_name)}"
+    launch = modal.Function.from_name("fane-md17-md", "launch")
+    print("fu tests:", extra, flush=True)
+    launch.remote(molecule, "schnet", [0, 1, 2], [], sweep_sel, extra, 1, True)
+    return f"{molecule}: λ = {lam:g} trained and tested"
+
+
+@app.function(volumes={"/vol": volume}, timeout=24 * 3600)
+def followup(kind: str, molecule: str):
+    if kind == "nh":  # Nosé–Hoover: plain-margin sweep picks λ, Option 1 trained at it
+        tags = lambda lam: (("nh_support", "nh_margin") if lam == 0.01 else (f"nh_support_lam{lam:g}", f"nh_margin_lam{lam:g}"))
+        return _train_then_test(molecule, f"schnet_nh_{molecule}_margin", f"configs/sweep/schnet_nh_{molecule}.yml",
+                                f"configs/sweep/schnet_nh_{molecule}_margin.yml", f"schnet_nh_{molecule}",
+                                f"schnet_nh_{molecule}_margin", tags)
+    if kind == "langevin":  # ethanol: Langevin sweep picks λ, Option 1 trained at it
+        return _train_then_test(molecule, f"{molecule}_fu", f"configs/sweep/{molecule}_support.yml",
+                                f"configs/sweep/{molecule}_fu.yml", f"{molecule}_support", f"{molecule}_fu",
+                                lambda lam: ("support", f"lam{lam:g}"))
+    if kind == "naph_support":  # Langevin Option 1 at λ = 0.003 (training already launched)
+        for s in (0, 1, 2):
+            _wait(f"/vol/results/eval/sweeps/naphthalene_support/naphthalene_schnet/tune/lam0.003_seed{s}/metrics.json")
+        w = "/vol/results/sweeps/naphthalene_support/naphthalene_schnet/train/lam0.003/naphthalene_schnet_seed{seed}/ckpt.pt"
+        modal.Function.from_name("fane-md17-md", "launch").remote("naphthalene", "schnet", [0, 1, 2], [],
+                                                                    "naphthalene_fu", f"support={w}", 1, True)
+        return "naphthalene support tested"
+
+
+@app.local_entrypoint()
+def followups():
+    """Queue every follow-up; with --detach they run without the laptop."""
+    for args in [("nh", "aspirin"), ("nh", "naphthalene"), ("nh", "ethanol"), ("langevin", "ethanol"),
+                 ("naph_support", "naphthalene")]:
+        print(args, followup.spawn(*args).object_id)
