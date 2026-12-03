@@ -287,3 +287,17 @@ def followups():
     for args in [("nh", "aspirin"), ("nh", "naphthalene"), ("nh", "ethanol"), ("langevin", "ethanol"),
                  ("naph_support", "naphthalene")]:
         print(args, followup.spawn(*args).object_id)
+
+
+@app.function(volumes={"/vol": volume}, timeout=1800)
+def select_remote(config: str):
+    out = subprocess.run(["python", "scripts/sweep_lambda.py", "select", "--config", config, "--allow-missing"],
+                         cwd=ROOT, capture_output=True, text=True)
+    volume.commit()
+    return out.returncode, out.stdout[-3000:], out.stderr[-3000:]
+
+
+@app.local_entrypoint()
+def select(config: str):
+    code, out, err = select_remote.remote(config)
+    print("exit", code, "\n", out, "\n", err)
