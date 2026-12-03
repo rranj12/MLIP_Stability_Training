@@ -272,6 +272,17 @@ def followup(kind: str, molecule: str):
         return _train_then_test(molecule, f"{molecule}_fu", f"configs/sweep/{molecule}_support.yml",
                                 f"configs/sweep/{molecule}_fu.yml", f"{molecule}_support", f"{molecule}_fu",
                                 lambda lam: ("support", f"lam{lam:g}"))
+    if kind == "langevin_lam0.01":  # Langevin arms at NH's λ = 0.01; plain margin seeds 0-1 exist from the sweep
+        run = lambda cfg, seed: ["run-one", "--config", cfg, "--system", f"{molecule}_schnet", "--stage", "tune",
+                                 "--lam", "0.01", "--seed", str(seed)]
+        jobs = [run(f"configs/sweep/{molecule}_support.yml", s) for s in (0, 1, 2)] + [run(f"configs/sweep/{molecule}.yml", 2)]
+        for job, res in zip(jobs, sweep_job.map(jobs, return_exceptions=True)):
+            print("FAILED:" if isinstance(res, Exception) else "done:", " ".join(job), repr(res)[:300], flush=True)
+        volume.reload()
+        w = f"/vol/results/sweeps/{molecule}_support/{molecule}_schnet/train/lam0.01/{molecule}_schnet_seed{{seed}}/ckpt.pt"
+        modal.Function.from_name("fane-md17-md", "launch").remote(molecule, "schnet", [0, 1, 2], [0.01], f"{molecule}_fu",
+                                                                    f"support_lam0.01={w}", 1, True)
+        return f"{molecule}: Langevin λ = 0.01 trained and tested"
     if kind == "naph_support":  # Langevin Option 1 at λ = 0.003 (training already launched)
         for s in (0, 1, 2):
             _wait(f"/vol/results/eval/sweeps/naphthalene_support/naphthalene_schnet/tune/lam0.003_seed{s}/metrics.json")
@@ -282,9 +293,9 @@ def followup(kind: str, molecule: str):
 
 
 @app.local_entrypoint()
-def followups():
-    """Queue every follow-up; with --detach they run without the laptop."""
-    for args in [("nh", "aspirin"), ("nh", "naphthalene"), ("nh", "ethanol"), ("langevin", "ethanol"),
+def followups(kind: str = ""):
+    """Queue every follow-up (or only `kind`, for aspirin and naphthalene); with --detach they run without the laptop."""
+    for args in [(kind, m) for m in ("aspirin", "naphthalene")] if kind else [("nh", "aspirin"), ("nh", "naphthalene"), ("nh", "ethanol"), ("langevin", "ethanol"),
                  ("naph_support", "naphthalene")]:
         print(args, followup.spawn(*args).object_id)
 
