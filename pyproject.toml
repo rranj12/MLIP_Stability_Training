@@ -18,3 +18,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # the launcher tests import cloud.modal.*; plain `pytest` does not add the repo root itself
