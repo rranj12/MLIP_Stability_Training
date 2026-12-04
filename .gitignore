@@ -21,6 +21,7 @@ report/context/
 # credentials and local settings
 .env
 .env.*
+!.env.example
 .modal.toml
 
 # python
