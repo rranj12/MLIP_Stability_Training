@@ -1,5 +1,10 @@
 # Ongoing experiment log
 
+> **Historical log of the GemNet-T work (2026-11-25 to 2026-12-01).** The "Current status" section
+> below was last updated on 2026-11-26 and does not describe the final SchNet study. For the final
+> method and results see the [README](../README.md) and
+> [report/thermostat_results/](../report/thermostat_results/).
+
 Last updated: 2026-11-26. Append dated entries as experiments finish; keep this
 status summary current. This is the teammate handoff record. Detailed binaries,
 logs and metrics live in ignored `results/` locally and on Modal volume `mlipstab`;
