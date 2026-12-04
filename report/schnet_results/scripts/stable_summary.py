@@ -1,5 +1,4 @@
-import sys, runpy, io, contextlib, glob, collections
-import numpy as np
+import sys, runpy, io, contextlib, glob
 for f in sorted(glob.glob(sys.argv[1] + "/*.tfev")):
     sys.argv = ["x", f]
     with contextlib.redirect_stdout(io.StringIO()):

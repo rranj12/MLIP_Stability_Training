@@ -1,5 +1,5 @@
 """Read-only model/pair diagnostics; writes only a separate diagnostic directory."""
-import hashlib,json,math
+import json,math
 from pathlib import Path
 import numpy as np
 import torch
