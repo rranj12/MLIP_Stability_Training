@@ -140,7 +140,8 @@ modal run --detach cloud/modal/fane_train.py::main --model schnet --molecule asp
 This unpacks the authors' MD17 archive (9,500 training, 500 validation and 10,000 test frames per
 molecule), trains with `configs/reproduce/fane_schnet_naphthalene/train.yml` (the molecule is
 replaced at launch) and links each finished run as
-`results/checkpoints/fane_seed<seed>/schnet/md17-<molecule>_10k_schnet`.
+`results/checkpoints/fane_seed<seed>/schnet/md17-<molecule>_10k_schnet`. Add `ethanol` to the list
+to run the ethanol sweeps of step 2.
 
 ### 2. Stage B and the selection of λ
 
@@ -168,8 +169,9 @@ nothing further is trained for ethanol.
 
 ### 3. ROAM+ and the third seed at the selected λ
 
-The test uses three seeds. At the selected λ, train seed 2 of the control and of ROAM, and seeds
-0 to 2 of ROAM+. `--items` takes `λ:seed` pairs. For aspirin under Langevin:
+The test uses three seeds, and the sweep trained two. Train seed 2 of the control (λ = 0) and of
+ROAM at the selected λ, and seeds 0 to 2 of ROAM+ at the selected λ. `--items` takes `λ:seed`
+pairs. For aspirin under Langevin:
 
 ```bash
 modal run --detach cloud/modal/app.py::runs --config configs/sweep/aspirin.yml \
