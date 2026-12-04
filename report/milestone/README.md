@@ -3,8 +3,8 @@
 Numbers and figures: [results.md](results.md). Regenerate with
 
 ```bash
-python scripts/analysis/milestone.py fetch   # needs the modal CLI and access to the mlipstab Volume
-python scripts/analysis/milestone.py plot    # numpy + matplotlib only
+python report/milestone/scripts/milestone.py fetch   # needs the modal CLI and access to the mlipstab Volume
+python report/milestone/scripts/milestone.py plot    # numpy + matplotlib only
 ```
 
 Everything here is one molecule, one architecture, one seed, 100 ps. Treat it as preliminary.
