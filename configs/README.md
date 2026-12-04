@@ -48,7 +48,7 @@ These names were kept: run outputs on the Modal volume are stored under them, an
 | `sweep/schnet_nh_smoke.yml` | Small end-to-end check of the Nosé–Hoover sweep | no |
 | `sweep/aspirin_hr0.3.yml`, `sweep/aspirin_hr1.yml` | "Option 2": ROAM plus StABlE's h(r) term | no |
 | `sweep/gemnet_support.yml`, `sweep/gemnet_support_nh.yml` | Templates for the GemNet-T pilot | pilot only |
-| `sweep/gemnet_t.yml` | Planned GemNet-T sweep on rMD17 | no |
+| `sweep/gemnet_t.yml` | GemNet-T λ sweep on rMD17 (`docs/lambda_sweeps.md`) | no |
 | `reproduce/fane_gemnet_t_*/` | GemNet-T baseline reproduction: training configs, upstream simulation config, manifest | pilot only |
 | `margin/aspirin_schnet.yml`, `margin/aspirin_gemnet_t.yml`, `margin/md22.yml` | Single Stage B runs outside a sweep, on rMD17 or MD22 data | no |
 | `eval/md22_500K.yml` | Evaluation protocol for MD22 molecules | no |
