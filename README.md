@@ -20,6 +20,9 @@ bond-restoring force hinge. See [docs/design_notes.md](docs/design_notes.md).
 
 ## Status
 
+**Final results:** [report/thermostat_results/](report/thermostat_results/) (SchNet, final λ rule, Langevin and
+Nosé–Hoover training, Fu's 300 ps test). Index of all reports: [report/README.md](report/README.md).
+
 Current experiments, fixes, run IDs, and next steps are maintained in
 [the ongoing experiment log](docs/experiment_log.md).
 
