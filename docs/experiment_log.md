@@ -123,7 +123,7 @@ the essential decisions and results are recorded here so they can travel with Gi
   was loaded. This was not exercised by our one-epoch pilot's single validation,
   and is not evidence about the cause of the paper's 8 ps result. Code unchanged.
 - Detailed source links are in [the reproduction audit](fane_reproduction.md#public-artifact-and-training-audit-2026-11-26).
-  Prepared an [author request](fane_author_request.md), **not sent**. The useful
+  Prepared an author request, **not sent**. The useful
   user action is to obtain the latest TMLR PDF after normal browser verification;
   author clarification may still be needed for the checkpoint/run provenance.
 

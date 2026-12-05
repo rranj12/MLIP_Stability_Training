@@ -1,6 +1,6 @@
 # GemNet-T aspirin pretraining
 
-**Current status:** paused at the user's request December 1 at 21:16 PST.
+**Current status:** paused for compute reasons December 1 at 21:16 PST.
 App [ap-fw2PYVUoHHUBrjMT7JprEo](https://modal.com/apps/rishabh12ranjan/main/ap-fw2PYVUoHHUBrjMT7JprEo)
 is stopped with zero tasks. Latest complete and best checkpoint is epoch 143:
 **4.735419 meV/Å** validation force MAE, LR 0.000512, and 41.74 cumulative

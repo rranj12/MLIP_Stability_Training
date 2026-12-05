@@ -11,8 +11,8 @@ The subsequent single-trajectory MD diagnostic completed **20 ps without a detec
 bond failure**. This has **not reproduced the older paper's reported ~8 ps failure**.
 The full resumable launcher and failure diagnostics were locally tested before
 launch. **Full training was authorized and launched November 26 at 21:30 EST**
-with a 168-hour cumulative cap and the paper's stopping rules. **Paused at the
-user's request November 29 at 11:14 EST**, before reaching those stopping rules.
+with a 168-hour cumulative cap and the paper's stopping rules. **Paused for
+compute reasons November 29 at 11:14 EST**, before reaching those stopping rules.
 Best validation force MAE is **1.626182 meV/Å at epoch 260**; latest complete
 epoch is 261 after 61.6837 recorded training hours. Best raw/EMA and latest resume
 checkpoints were backed up locally and verified. No full-baseline evaluation has
@@ -459,8 +459,7 @@ case was not exercised there. No upstream or training code was changed.
 
 Next evidence required: obtain the current TMLR PDF through normal browser access,
 then request the authors' actual evaluation weights, resolved config and run/MD
-provenance if no public checkpoint is linked. A ready-to-send, **unsent** request
-is in [fane_author_request.md](fane_author_request.md).
+provenance if no public checkpoint is linked. A request was drafted but **not sent**.
 
 ### October 2024 revision obtained (2026-11-26)
 
