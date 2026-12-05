@@ -17,12 +17,6 @@
   <a href="#citation">Citation</a>
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/python-3.10-3776AB?logo=python&logoColor=white" alt="Python 3.10">
-  <img src="https://img.shields.io/badge/PyTorch-2.3-EE4C2C?logo=pytorch&logoColor=white" alt="PyTorch 2.3">
-  <img src="https://img.shields.io/badge/data-MD17-4C9A6A" alt="MD17">
-</p>
-
 ---
 
 Machine-learned interatomic potentials (MLIPs) make molecular dynamics fast, but a model with low
