@@ -215,6 +215,12 @@ def report(molecule: str = "naphthalene", model: str = "schnet"):
 
 @app.local_entrypoint()
 def main(molecule: str = "naphthalene", model: str = "schnet", seeds: str = "0,1,2",
-         lams: str = "", sweep: str = "naphthalene_fu", extra: str = "", pack: int = 1, cpu: bool = False):
-    launch.remote(molecule, model, [int(s) for s in seeds.split(",")],
-                  [float(x) for x in lams.split(",") if x], sweep, extra, pack, cpu)
+         lams: str = "", sweep: str = "naphthalene_fu", extra: str = "", pack: int = 1, cpu: bool = False,
+         spawn: bool = False):
+    """--spawn (with --detach) returns once queued, so a sleeping laptop cannot stop the runs."""
+    args = (molecule, model, [int(s) for s in seeds.split(",")],
+            [float(x) for x in lams.split(",") if x], sweep, extra, pack, cpu)
+    if spawn:
+        print(f"launch call: {launch.spawn(*args).object_id}")
+    else:
+        launch.remote(*args)

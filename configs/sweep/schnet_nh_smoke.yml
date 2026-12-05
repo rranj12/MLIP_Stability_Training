@@ -1,0 +1,14 @@
+# End-to-end check of schnet_nh (aspirin): tiny budget, not a result.
+includes: [schnet_nh_aspirin.yml]
+name: schnet_nh_smoke
+defaults:
+  train:
+    overrides:
+      simulate: {max_ps: 2.0}
+      stage_b: {n_cycles: 1, steps_per_cycle: 5}
+  select_eval:
+    overrides:
+      simulate: {length_ps: 2, n_replicas: 8}
+grid:
+  lam: [0, 1.0e-3]
+  seeds: [0]

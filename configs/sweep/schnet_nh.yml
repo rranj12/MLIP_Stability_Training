@@ -1,0 +1,34 @@
+# SchNet, final protocol (Dec 2): Option 1 lambda sweep with Nose-Hoover mining and scoring.
+# Mirrors Rishabh's GemNet pilot (gemnet_support_nh.yml + the selection rules of gemnet_support.yml).
+# SchNet-specific: 100 labeled frames per update and lr 1e-5 (as in the earlier SchNet sweeps),
+# 100 ps tune runs (SchNet survives longer than GemNet), the SchNet lambda grid, Stage A seeds 0-2.
+# The plain-margin comparison arm reuses the selected lambda with `detect.pair_margin` removed.
+# Final numbers use Fu et al.'s 300 ps Nose-Hoover protocol (cloud/modal/fane_md.py), not `final_eval`.
+includes: [naphthalene.yml]
+name: schnet_nh
+
+defaults:
+  train:
+    overrides:
+      detect: {pair_margin: 0.3}                     # Option 1: bond rule OR pair >0.3 A outside training range
+      simulate: {integrator: NoseHoover, ttime: 20.0, n_replicas: 128,
+                 guard_before_force: true, progress_every_s: 60}
+      stage_b: {batch_pairs: 16}
+  select_eval:
+    overrides:
+      simulate: {integrator: NoseHoover, ttime: 20.0, n_replicas: 64, guard_before_force: true}
+      criteria: {pair_margin: 0.5, pair_reference_split: train}
+      observables: {dihedrals: null}                 # inherited indices are for rMD17, not original MD17
+
+grid:
+  lam: [0, 1.0e-4, 3.0e-4, 1.0e-3, 3.0e-3, 1.0e-2, 3.0e-2]
+  seeds: [0, 1]
+
+select:
+  mode: per_system
+  criterion: combined                                # bond OR collision OR pair >0.5 A outside training range
+  acc_tol: 0.05
+  hr_tol: 0.05
+
+final:
+  seeds: [0, 1, 2]

@@ -1,0 +1,9 @@
+# Plain-margin λ sweep on ethanol with Langevin mining and tuning (as naphthalene_fu / aspirin_fu),
+# for the Langevin vs Nosé–Hoover training comparison. Same grid as the Nosé–Hoover margin sweeps.
+includes: [naphthalene.yml]
+name: ethanol_fu
+systems:
+  - {molecule: ethanol, model: schnet}
+grid:
+  lam: [0, 1.0e-3, 3.0e-3, 1.0e-2]
+  seeds: [0, 1]

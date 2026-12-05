@@ -1,0 +1,95 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{multirow,booktabs,enumitem,graphicx,xcolor,hyperref}
+\hypersetup{colorlinks,urlcolor=teal}
+\setlist{itemsep=1pt,topsep=2pt}
+\title{\textbf{How long training took}\\[2pt]\large SchNet on MD17: time per molecule and per training stage}
+\author{CS230 project --- compute summary}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-2.4em}
+
+\section*{Bottom line}
+\begin{itemize}
+  \item \textbf{Our method is cheap:} the margin loop (Stage B) adds about \textbf{20 minutes} per model on top of
+        Stage A's $\sim$50 minutes.
+  \item \textbf{StABlE is expensive:} it adds \textbf{4.3--6.5 hours} per model, about 12--20$\times$ more than Stage B.
+  \item On aspirin, support-margin and StABlE reached statistically tied stability and structure, so
+        \textbf{the same benefit costs roughly 1/15 of the training time} with our method.
+  \item StABlE used 49 of the $\sim$71 GPU-hours spent on training in this project.
+\end{itemize}
+
+\begin{center}
+\includegraphics[width=0.9\linewidth]{per_model.pdf}\\[2pt]
+{\small Average time to train one model at each stage (one A10G GPU).}
+\end{center}
+
+\section*{1.\ Stage A --- normal training (Fu et al.'s code and settings)}
+Trained until MDsim stopped it automatically (learning rate too low).
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Molecule & Seeds & Time per run & Epochs \\
+\midrule
+Naphthalene    & 3 & 45 / 76 / 45 min & 604--645 \\
+Aspirin        & 3 & 60 / 38 / 63 min & 504--527 \\
+Ethanol        & 1 & 32 min & 432 \\
+Salicylic acid & 1 & 37 min & 481 \\
+\midrule
+\textbf{Total} & 8 runs & \multicolumn{2}{c}{\textbf{6.6 GPU-hours}} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{2.\ Stage B --- our margin loop ($\lambda$ sweep)}
+Each run: 3 rounds; each round simulates 128 copies of the molecule for up to 20~ps, then 500 training steps.
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Molecule & Runs & Time per run & Total \\
+\midrule
+Naphthalene & 16 (7 $\lambda$ values $\times$ 2 seeds, + 2) & 21--24 min & 5.8 GPU-h \\
+Aspirin     & 16                                           & 20--27 min & 5.5 GPU-h \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Two aspirin runs ($\lambda{=}0.01$ and $0.03$) stopped after 7 min because the guardrail detected that force error rose too much.}
+
+\section*{3.\ The three fixes, tested on aspirin}
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Option & Time per run & Total (3 seeds) \\
+\midrule
+1: support-margin               & 18--22 min & \multirow{2}{*}{$\approx$ 4 GPU-h$^*$} \\
+2: margin + h(r) term (2 weights) & ---$^*$ & \\
+3: StABlE after margin (default) & 4.3 / 4.8 / 4.4 h & 13.5 GPU-h \\
+3: StABlE, always-learn          & 6.3 / 6.5 / 6.4 h & 19.2 GPU-h \\
+3: StABlE from Stage A           & 6.2 / 4.3 / 5.9 h & 16.4 GPU-h \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small $^*$Seven of these runs (6 h(r) runs + 1 support-margin run) were packed onto one GPU at once to work around Modal's limit
+on GPUs running in parallel; together they took 1.6--3.3 hours, so their individual times cannot be separated.}
+
+\section*{4.\ Stability test (Fu et al.\ protocol)}
+\begin{itemize}
+  \item Each simulation runs at about \textbf{140--160~ps per hour}, so a full 300~ps run takes about 2--2.6 hours;
+        runs that fail stop earlier.
+  \item All simulations of a batch ran in parallel (most option runs on CPU), so each batch took about 2.5 hours of real time.
+\end{itemize}
+
+\section*{All training, by stage}
+\begin{center}
+\includegraphics[width=0.9\linewidth]{gpu_hours.pdf}
+\end{center}
+
+\section*{How these numbers were measured}
+\begin{itemize}
+  \item Wall-clock time from file timestamps on the cloud volume (start-of-run file to final checkpoint), to the minute.
+        Stage A times match MDsim's own ``total time'' log. Includes start-up and data loading.
+  \item Training only. Simulation time for the stability tests is given as a rate (sampled from 35 runs), not summed.
+  \item Hardware: one NVIDIA A10G per training run on Modal.
+\end{itemize}
+\end{document}
