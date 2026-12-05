@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mlipstab"
 version = "0.1.0"
-description = "Targeted, bounded contrastive stability training for machine-learned interatomic potentials"
+description = "ROAM: rollout out-of-distribution anchored margins for stable machine-learned molecular dynamics"
 requires-python = ">=3.10"
 dependencies = ["numpy", "torch", "pyyaml"]
 

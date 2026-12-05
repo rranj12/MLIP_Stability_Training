@@ -1,6 +1,21 @@
 # data/
 
-Not tracked in git. `scripts/prepare_rmd17.py` and `scripts/prepare_md22.py` fill it:
+Not tracked in git. On Modal this folder is the `data/` directory of the `mlipstab` volume.
+
+## Final study: MD17 with the splits of Fu et al.
+
+`cloud/modal/fane_train.py` downloads and unpacks the authors' archive (Zenodo record 7196767) before training:
+
+```
+data/forces_not_enough/md17/
+    <molecule>/10k/{train,val,test}/   9,500 / 500 / 10,000 frames
+    <molecule>/10k/tune/               1,000 tuning frames that no other split uses
+    md17_<molecule>.npz                the full MD17 trajectory
+```
+
+## Earlier pipeline: rMD17 and MD22
+
+`scripts/prepare_rmd17.py` and `scripts/prepare_md22.py` write the layout used for the milestone:
 
 ```
 data/raw/rmd17/                  rmd17_<mol>.npz + official split CSVs (md5-checked)

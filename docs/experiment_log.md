@@ -1,4 +1,8 @@
-# Ongoing experiment log
+# Experiment log (GemNet-T)
+
+> Dated log of the GemNet-T work from 2026-11-25 to 2026-12-01, kept as a record. It does not cover the
+> final SchNet study. For the method and results see the [README](../README.md) and
+> [report/thermostat_results/](../report/thermostat_results/).
 
 Last updated: 2026-11-26. Append dated entries as experiments finish; keep this
 status summary current. This is the teammate handoff record. Detailed binaries,
