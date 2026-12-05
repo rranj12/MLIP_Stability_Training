@@ -459,8 +459,7 @@ case was not exercised there. No upstream or training code was changed.
 
 Next evidence required: obtain the current TMLR PDF through normal browser access,
 then request the authors' actual evaluation weights, resolved config and run/MD
-provenance if no public checkpoint is linked. A ready-to-send, **unsent** request
-is in [fane_author_request.md](fane_author_request.md).
+provenance if no public checkpoint is linked. A request was drafted but **not sent**.
 
 ### October 2024 revision obtained (2026-11-26)
 

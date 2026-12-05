@@ -1,0 +1,4 @@
+includes: [schnet_nh.yml]
+name: schnet_nh_aspirin
+systems:
+  - {molecule: aspirin, model: schnet}

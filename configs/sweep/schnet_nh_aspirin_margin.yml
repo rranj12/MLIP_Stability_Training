@@ -1,0 +1,12 @@
+# Plain-margin λ sweep under Nosé–Hoover (original selection rule: bond failures only, force-MAE budget).
+# The selected λ is then used to train Option 1 (configs/sweep/schnet_nh_aspirin.yml).
+includes: [schnet_nh_aspirin.yml]
+name: schnet_nh_aspirin_margin
+defaults:
+  train:
+    overrides:
+      detect: {pair_margin: null}
+grid:
+  lam: [0, 1.0e-3, 3.0e-3, 1.0e-2]
+  seeds: [0, 1]
+select: {mode: per_system, criterion: bond_only, acc_tol: 0.05, hr_tol: null}

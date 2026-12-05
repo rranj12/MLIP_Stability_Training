@@ -100,7 +100,6 @@ def run_phase(phase: str, molecule: str, attempt: str, job_hours: float, templat
     out, manifest, cfg = campaign.load_campaign(attempt)
     if manifest["molecule"] != molecule:
         raise ValueError("Attempt belongs to a different molecule")
-    config = str(out / "sweep.yml")
     sid = f"{molecule}_gemnet_t"
     if phase == "tune":
         if not (out / "smoke_passed.json").exists():

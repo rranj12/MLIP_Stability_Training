@@ -1,5 +1,10 @@
 # Ongoing experiment log
 
+> **Historical log of the GemNet-T work (2026-11-25 to 2026-12-01).** The "Current status" section
+> below was last updated on 2026-11-26 and does not describe the final SchNet study. For the final
+> method and results see the [README](../README.md) and
+> [report/thermostat_results/](../report/thermostat_results/).
+
 Last updated: 2026-11-26. Append dated entries as experiments finish; keep this
 status summary current. This is the teammate handoff record. Detailed binaries,
 logs and metrics live in ignored `results/` locally and on Modal volume `mlipstab`;
@@ -123,7 +128,7 @@ the essential decisions and results are recorded here so they can travel with Gi
   was loaded. This was not exercised by our one-epoch pilot's single validation,
   and is not evidence about the cause of the paper's 8 ps result. Code unchanged.
 - Detailed source links are in [the reproduction audit](fane_reproduction.md#public-artifact-and-training-audit-2026-11-26).
-  Prepared an [author request](fane_author_request.md), **not sent**. The useful
+  Prepared an author request, **not sent**. The useful
   user action is to obtain the latest TMLR PDF after normal browser verification;
   author clarification may still be needed for the checkpoint/run provenance.
 

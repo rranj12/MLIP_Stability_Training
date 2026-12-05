@@ -1,6 +1,7 @@
-# data and outputs live locally / in S3, never in git
+# data and run outputs live locally or on the Modal volume, never in git
 data/raw/
 data/processed/
+data/forces_not_enough/
 results/
 wandb/
 runs/
@@ -10,15 +11,42 @@ runs/
 *.npy
 *.pt
 *.pth
+*.traj
+# ...except the small per-run result summaries the reports are built from
+!report/**/data/*.npz
+
+# local-only working notes
+report/context/
+
+# credentials and local settings
+.env
+.env.*
+!.env.example
+.modal.toml
 
 # python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .ipynb_checkpoints/
 .venv/
 venv/
+build/
+dist/
+
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
 
 # os / editors
 .DS_Store

@@ -1,0 +1,254 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{amsmath,booktabs,enumitem,xcolor,hyperref,tikz,tabularx,amssymb}
+\usetikzlibrary{positioning,arrows.meta}
+\hypersetup{colorlinks,linkcolor=teal,urlcolor=teal,citecolor=teal}
+\setlist{itemsep=1pt,topsep=2pt}
+\newcommand{\why}[1]{\par\noindent{\small\textcolor{teal}{\textbf{Why:}} #1}}
+\newcommand{\done}[1]{\par\noindent{\small\textcolor{black!70}{\textbf{Done when:}} #1}}
+\newcommand{\lesson}[1]{\par\noindent{\small\textcolor{red!70!black}{\textbf{We learned:}} #1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\title{\textbf{Making ML force fields stable in simulation}\\[2pt]\large A hand-off guide to redo this project from start to end}
+\author{CS230 project (SchNet on MD17) --- what to do, in what order, and why}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-2.2em}
+
+\section*{The project in one page}
+\begin{itemize}
+  \item \textbf{The problem.} Machine-learned force fields (MLFFs) predict the forces on atoms so that we can simulate
+        molecules far faster than quantum chemistry. A model can have low force error and still ``blow up'' in a long
+        simulation: bonds tear, atoms collide. Fu et al.\ \cite{fu2023forces} showed this for many models on MD17
+        \cite{chmiela2017md17}, under the title \emph{Forces are not enough}.
+  \item \textbf{The existing fix.} StABlE training \cite{raja2025stable} runs simulations during training and corrects the
+        model so that its simulated structure (the distribution of atom--atom distances, $h(r)$) matches real data. It works,
+        but it is expensive and changes the model's force accuracy.
+  \item \textbf{Our idea.} Run short simulations, find frames where the molecule has gone wrong, and train the model to give
+        those frames \emph{high energy} (a margin loss, in the spirit of energy-based learning \cite{lecun2006ebm}), so that
+        later simulations steer away from them. Collecting the model's own mistakes and training on them is the same
+        loop as DAgger \cite{ross2011dagger}.
+  \item \textbf{What we found.}
+        \begin{enumerate}[itemsep=0pt]
+          \item If ``gone wrong'' means only ``a bond broke'' (Fu's test), the model learns to keep bonds intact while the
+                molecule \emph{twists} into unrealistic shapes. It passes the test without being physical.
+          \item \textbf{Support-margin} fixes this: a frame is also bad if \emph{any} pair of atoms leaves the distance range
+                seen in the training data. On aspirin it keeps molecules realistic $\sim$2.5$\times$ longer and halves the
+                structure error, at the same force accuracy, and ties with StABlE at a fraction of the cost.
+        \end{enumerate}
+  \item \textbf{The single most important rule if you redo this:} \emph{never grade a model with the same test it was
+        trained to pass.} Decide every scoring rule before training, and always include at least one check the model
+        never trains on.
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 4mm, box/.style={draw, rounded corners, align=center, font=\small,
+    minimum height=9mm, text width=24mm, fill=teal!6}, >={Stealth[length=2mm]}]
+\node[box] (a) {1. Data \&\\splits};
+\node[box, right=of a] (b) {2. Scoring rules\\(fixed now)};
+\node[box, right=of b] (c) {3. Stage A\\(reproduce Fu)};
+\node[box, right=of c] (d) {4. Stage B\\(margin loop)};
+\node[box, below=of d] (e) {5. Sweep on\\tuning frames};
+\node[box, left=of e] (f) {6. Baselines\\($\lambda{=}0$, StABlE)};
+\node[box, left=of f] (g) {7. Stability test\\(Fu protocol)};
+\node[box, left=of g] (h) {8. Statistics\\\& report};
+\draw[->] (a)--(b); \draw[->] (b)--(c); \draw[->] (c)--(d); \draw[->] (d)--(e); \draw[->] (e)--(f);
+\draw[->] (f)--(g); \draw[->] (g)--(h);
+\end{tikzpicture}
+\end{center}
+
+\section*{Key terms}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+\textbf{Stage A} & Normal training: fit energies and forces of the reference (DFT) frames. \\
+\textbf{Stage B} & Our extra training: simulate, collect bad frames, push their energy up with the margin loss. \\
+\textbf{Margin loss} & For a bad frame and a normal frame: require $E_{\text{bad}} - E_{\text{normal}} \ge 10\,kT$.
+  Weight $\lambda$. \\
+\textbf{Bond rule} & Fu et al.'s failure test \cite{fu2023forces}: any bond more than 0.5~\AA\ from its average length. \\
+\textbf{Strict check} & Ours: any atom pair (bonded or not) more than 0.5~\AA\ outside the range it takes in the reference data. \\
+\textbf{Hidden distortion} & Share of the bond-rule ``survival'' time in which the strict check had already failed.
+  High = the model is gaming the bond rule. \\
+\textbf{$h(r)$ error} & How far the histogram of all atom--atom distances in a simulation is from the real one
+  (computed as in Fu et al.'s notebook). \\
+\bottomrule
+\end{tabularx}
+
+\section*{Ground rules (set these before running anything)}
+\begin{enumerate}
+  \item \textbf{Write down every metric and the selection rule first.} Force error, bond rule, strict check, $h(r)$,
+        hidden distortion. Choose hyperparameters with a combined rule (e.g.\ strict check $+$ $h(r)$, subject to force
+        error within 5\% of Stage A).
+        \why{our first $\lambda$ sweep selected by the bond rule, the same rule the loss trained on. It picked the model
+        that gamed the rule best (83\% hidden distortion).}
+  \item \textbf{Keep one check the method never sees.} For support-margin that is $h(r)$; for StABlE (which trains on $h(r)$)
+        it is the strict check. Add independent observables nobody trains on (below).
+        \why{Morrow et al.\ \cite{morrow2023validate} recommend validating MLFFs on simulation properties, not on test-set error alone.}
+  \item \textbf{Same budget for every method.} Same number of training steps or GPU-hours, same hardware, same starting
+        frames, same seeds.
+        \why{StABlE got 500 rounds and 4--6 extra GPU-hours per model; our Stage B got far less. Our conclusion held, but a
+        matched comparison is what a reviewer will ask for.}
+  \item \textbf{Always run the do-nothing control} ($\lambda{=}0$: same extra training, no margin term).
+        \why{it proved the gain came from the margin loss, not from extra training (aspirin: 48~ps vs 221~ps).}
+\end{enumerate}
+
+\section*{Step by step}
+
+\subsection*{1.\ Data and splits}
+\begin{itemize}
+  \item Use MD17 \cite{chmiela2017md17} at 500~K with Fu et al.'s splits (9,500 train / 500 val / 10,000 test) so your
+        numbers are comparable to theirs. Carve a held-out \emph{tuning} set from frames no split uses, and keep the
+        frame \emph{indices} (Fu's archive does not store them; we had to match frames by coordinates).
+  \item Also report on revised MD17 (rMD17) \cite{christensen2020rmd17}, which recomputes energies and forces because the
+        original MD17 labels are noisy.
+  \item Prefer time-block holdouts for tuning: MD17 frames come from one trajectory, so neighbouring frames are nearly identical.
+\end{itemize}
+\done{every frame used anywhere has a recorded index, and no index appears in two splits (test it).}
+
+\subsection*{2.\ Scoring rules, checked on real data}
+\begin{itemize}
+  \item Implement the bond rule, the strict check, $h(r)$ and hidden distortion \emph{before} training.
+  \item Run every detector on the real reference frames. It must flag none of them.
+  \item For the support rule used in training, take pair ranges from the \emph{training} frames only and pick the smallest
+        buffer that flags none of the held-out real frames. For aspirin this was 0.3~\AA\ (0.1 and 0.2~\AA\ flag 0.2\% and 0.02\%).
+\end{itemize}
+\why{a detector that fires on real molecules teaches the model to avoid real motion, which makes it stiff and inaccurate.}
+
+\subsection*{3.\ Stage A: reproduce Fu et al.\ first}
+\begin{itemize}
+  \item Train SchNet \cite{schutt2017schnet} with the authors' code and settings (MDsim). 5 seeds per molecule (we used 3).
+        Save optimizer state, so Stage B can continue training rather than restart the optimizer.
+  \item Check force error against Fu's table (ours was within 5\% on naphthalene and aspirin) and stability against their
+        numbers before building anything on top.
+\end{itemize}
+\lesson{the authors' 2024 code update wraps atoms into a periodic box before each force call. SchNet runs without periodic
+boundaries here, so this tears the molecule apart within 0.05~ps. Use the pre-2024 behavior and check the forces on the
+first frame of every simulation against the data (abort above 0.25~eV/\AA).}
+\lesson{MDsim's dataset loader sees one frame fewer than the file holds (it stores the last index as the length). Harmless, but check counts.}
+
+\subsection*{4.\ Stage B: the margin loop, with support-margin}
+\begin{itemize}
+  \item Loop: simulate from training frames $\rightarrow$ flag bad frames $\rightarrow$ train on
+        $L_{\text{EF}} + \lambda\, L_{\text{margin}}$ $\rightarrow$ repeat. Keep a guardrail: stop if validation force error
+        rises more than a set percentage.
+  \item Bad frame $=$ bond rule \textbf{or} any pair outside its training range by more than the buffer.
+\end{itemize}
+\why{with bonds only, aspirin spent 83\% of its ``stable'' time twisted. With the support rule: 40\%, and the strict-check
+median went from 36 to 90~ps.}
+\lesson{adding StABlE's $h(r)$ loss to this loop (``Option 2'') changed nothing measurable. Before scaling up any new loss,
+run 1 seed for a few cycles and confirm the loss actually goes down; ours barely moved.}
+
+\subsection*{5.\ Hyperparameter sweep}
+\begin{itemize}
+  \item Sweep $\lambda$ \emph{and} the support buffer together (e.g.\ $\lambda \in \{3{\times}10^{-4}, 10^{-3}, 3{\times}10^{-3}\}$,
+        buffer $\in \{0.3, 0.5, 1.0\}$~\AA), 3 seeds each, scored on the tuning frames with the combined rule from the ground rules.
+  \item Fix the budget and the selection rule in writing before looking at results.
+\end{itemize}
+
+\subsection*{6.\ Baselines}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Stage A & The starting model. \\
+$\lambda{=}0$ & Same extra training, no margin term. Rules out ``more training'' as the explanation. \\
+Margin (bond rule only) & Shows the detector-gaming problem. \\
+StABlE \cite{raja2025stable} & The authors' code, unmodified, started from the margin model (the strongest baseline we
+  found) and from Stage A (shows StABlE alone does not fix twisting). Note its default only learns once 75\% of its
+  simulations are unstable; on an already stable model it sits idle, so also run the ``always learn'' setting. \\
+\bottomrule
+\end{tabularx}
+
+\subsection*{7.\ Stability test (Fu protocol)}
+\begin{itemize}
+  \item Nos\'e--Hoover thermostat at 500~K, 0.5~fs steps, up to 300~ps, from fixed starting test frames \cite{fu2023forces}.
+        Use 10 starting frames per model (we used 5) and publish which ones.
+  \item Record the bond rule, the strict check at 0.3/0.5/1.0~\AA, $h(r)$ overall and in time windows (0--10, 10--50,
+        50--150, 150--300~ps).
+  \item Add checks nobody trains on: dihedral-angle distributions, velocity autocorrelation (VACF), and energy drift in
+        constant-energy runs. Stocker et al.\ \cite{stocker2022robust} show long, hot simulations expose failures that
+        test error hides.
+\end{itemize}
+
+\subsection*{8.\ Statistics and reporting}
+\begin{itemize}
+  \item Simulations are capped at 300~ps, so most end either early or at the cap. Report survival curves (Kaplan--Meier
+        \cite{kaplan1958}), the median, and ``$k$/$n$ reached 300~ps'', not mean $\pm$ SD.
+  \item Runs from the same trained model are not independent. Bootstrap over trained models (seeds) \cite{efron1979},
+        not over individual runs.
+  \item Always show the bond rule next to the strict check and $h(r)$. A big gap between them means the model is gaming the rule.
+\end{itemize}
+
+\section*{Sanity-check list}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+\checkmark & Every detector flags 0 real reference frames. \\
+\checkmark & First-frame forces of every simulation match the data (catches broken simulators). \\
+\checkmark & Every gradient estimator matches the exact gradient on a toy case with a known answer (we did this for the $h(r)$ estimator). \\
+\checkmark & Every new loss decreases on 1 seed before a full run. \\
+\checkmark & Trajectory length on disk matches the length the run reports (we found 3 corrupted files this way). \\
+\checkmark & No frame index in two splits. \\
+\checkmark & Unit tests pass (68 in our repo). \\
+\bottomrule
+\end{tabularx}
+
+\section*{Infrastructure (this cost us the most time)}
+\begin{itemize}
+  \item \textbf{One write-once folder per attempt} (unique run id). A stopped job on shared cloud storage overwrote newer
+        files and corrupted 3 trajectories.
+  \item \textbf{Launch long jobs fully detached} from your laptop. Two of our runs died when a local process stopped.
+  \item \textbf{Same hardware for every compared run.} Ours mixed GPU (baselines) and CPU (options) simulations.
+        On Modal, GPU jobs were capped at about 10 at once; CPU-only simulation ran $\sim$125~ps per hour per run with no cap.
+  \item \textbf{One manifest file} listing every run with its config, code commit and status, so ``is everything done?''
+        is a single check.
+\end{itemize}
+
+\section*{Where things are in the repository}
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+\texttt{cloud/modal/fane\_train.py} & Stage A (Fu's code and settings) on Modal. \\
+\texttt{scripts/sweep\_lambda.py}, \texttt{configs/sweep/} & Stage B and $\lambda$ sweeps; \texttt{aspirin\_support.yml} is support-margin. \\
+\texttt{src/mlipstab/train/stage\_b.py} & The Stage B loop. \\
+\texttt{src/mlipstab/losses/margin.py} & Margin loss. \\
+\texttt{src/mlipstab/detect.py} & Bond rule and support rule. \\
+\texttt{src/mlipstab/losses/observable.py} & StABlE's $h(r)$ term (Option 2). \\
+\texttt{scripts/stable\_from\_margin.py} & StABlE, unmodified, from a margin model (Option 3). \\
+\texttt{cloud/modal/options.py} & Launchers for the three options. \\
+\texttt{cloud/modal/fane\_md.py} & Fu-protocol stability test, summary tables, $h(r)$ analysis, trajectory check. \\
+\texttt{scripts/fane\_hr.py} & $h(r)$ error, strict check, time windows. \\
+\texttt{report/schnet\_results/} & Full results report, analysis scripts and per-run data. \\
+\bottomrule
+\end{tabularx}
+
+\section*{What to do next (in order)}
+\begin{enumerate}
+  \item Support-margin on naphthalene, 3 seeds, buffers 0.3/0.5/1.0~\AA, scored by the pre-set combined rule.
+  \item The same on rMD17 \cite{christensen2020rmd17} and one more molecule.
+  \item A budget-matched comparison against StABlE-after-margin.
+  \item Repeat with GemNet-T to show it is not SchNet-specific.
+\end{enumerate}
+
+\begin{thebibliography}{99}\small
+\bibitem{chmiela2017md17} S.~Chmiela, A.~Tkatchenko, H.~E.~Sauceda, I.~Poltavsky, K.~T.~Sch\"utt, K.-R.~M\"uller.
+  Machine learning of accurate energy-conserving molecular force fields. \emph{Science Advances} 3(5):e1603015, 2017.
+\bibitem{christensen2020rmd17} A.~S.~Christensen, O.~A.~von Lilienfeld. On the role of gradients for machine learning of
+  molecular energies and forces. \emph{Machine Learning: Science and Technology} 1(4):045018, 2020.
+\bibitem{efron1979} B.~Efron. Bootstrap methods: another look at the jackknife. \emph{The Annals of Statistics} 7(1):1--26, 1979.
+\bibitem{fu2023forces} X.~Fu, Z.~Wu, W.~Wang, T.~Xie, S.~Keten, R.~G\'omez-Bombarelli, T.~Jaakkola. Forces are not enough:
+  benchmark and critical evaluation for machine learning force fields with molecular simulations.
+  \emph{Transactions on Machine Learning Research}, 2023.
+\bibitem{kaplan1958} E.~L.~Kaplan, P.~Meier. Nonparametric estimation from incomplete observations.
+  \emph{Journal of the American Statistical Association} 53(282):457--481, 1958.
+\bibitem{lecun2006ebm} Y.~LeCun, S.~Chopra, R.~Hadsell, M.~Ranzato, F.~J.~Huang. A tutorial on energy-based learning.
+  In \emph{Predicting Structured Data}, MIT Press, 2006.
+\bibitem{morrow2023validate} J.~D.~Morrow, J.~L.~A.~Gardner, V.~L.~Deringer. How to validate machine-learned interatomic
+  potentials. \emph{The Journal of Chemical Physics} 158:121501, 2023.
+\bibitem{raja2025stable} S.~Raja, I.~Amin, F.~Pedregosa, A.~S.~Krishnapriyan. Stability-aware training of machine learning
+  force fields with differentiable Boltzmann estimators. \emph{Transactions on Machine Learning Research}, 2025.
+  Code: \url{https://github.com/ASK-Berkeley/StABlE-Training}.
+\bibitem{ross2011dagger} S.~Ross, G.~J.~Gordon, J.~A.~Bagnell. A reduction of imitation learning and structured prediction
+  to no-regret online learning. \emph{AISTATS}, 2011.
+\bibitem{schutt2017schnet} K.~T.~Sch\"utt, P.-J.~Kindermans, H.~E.~Sauceda, S.~Chmiela, A.~Tkatchenko, K.-R.~M\"uller.
+  SchNet: a continuous-filter convolutional neural network for modeling quantum interactions. \emph{NeurIPS}, 2017.
+\bibitem{stocker2022robust} S.~Stocker, J.~Gasteiger, F.~Becker, S.~G\"unnemann, J.~T.~Margraf. How robust are modern graph
+  neural network potentials in long and hot molecular dynamics simulations? \emph{Machine Learning: Science and Technology}
+  3(4):045010, 2022.
+\end{thebibliography}
+\end{document}

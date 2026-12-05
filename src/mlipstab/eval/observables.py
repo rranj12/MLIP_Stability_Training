@@ -2,16 +2,6 @@
 
 import numpy as np
 
-from mlipstab.data.bonds import pairwise_distances
-
-
-def distance_histogram(coords, bins):
-    """h(r): normalized histogram of all interatomic distances. coords (n, N, 3)."""
-    d = pairwise_distances(np.asarray(coords))
-    i, j = np.triu_indices(d.shape[1], k=1)
-    hist, _ = np.histogram(d[:, i, j].ravel(), bins=bins, density=True)
-    return hist
-
 
 def dihedral(coords, i, j, k, l):
     """Dihedral angle i-j-k-l in degrees, in (-180, 180]. coords (n, N, 3)."""

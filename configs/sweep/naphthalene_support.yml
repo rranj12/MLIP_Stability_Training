@@ -1,0 +1,8 @@
+# Option 1 (support-margin) on naphthalene at the Langevin-selected λ (naphthalene_fu: 0.003),
+# mirroring aspirin_support.yml, for the Langevin vs Nosé–Hoover training comparison.
+includes: [naphthalene.yml]
+name: naphthalene_support
+defaults:
+  train:
+    overrides:
+      detect: {pair_margin: 0.3}

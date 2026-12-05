@@ -35,5 +35,5 @@ def median_survival(event_times, surv):
     return float(event_times[below[0]]) if len(below) else float("inf")
 
 
-# Log-rank tests between methods: use lifelines.statistics.logrank_test in
-# scripts/analysis/survival.py rather than reimplementing it here.
+# Log-rank tests between methods: use lifelines.statistics.logrank_test rather than
+# reimplementing it here.
