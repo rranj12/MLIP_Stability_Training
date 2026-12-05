@@ -1,12 +1,22 @@
 # Reports
 
+The top-level [README](../README.md) maps the names used here ("plain margin", "Option 1", variant tags) to
+the names in the paper (ROAM, ROAM+).
+
 | Folder | Status | What it is |
 |---|---|---|
-| **[thermostat_results/](thermostat_results/)** | **FINAL — use for the paper** | SchNet on aspirin, naphthalene, ethanol. Final λ rule, plain margin vs. Option 1, Langevin vs. Nosé–Hoover training, Fu's 300 ps test, five metrics. |
-| [schnet_results/](schnet_results/) | Superseded | Earlier SchNet analysis (λ chosen with an h(r) gate). Its `scripts/compare.py` is still used to score the final results. |
-| [gemnet_results/](gemnet_results/) | Exploratory, not in final results | GemNet-T pilot notes. The final study is SchNet only. |
-| [milestone/](milestone/) | Course milestone | Milestone write-up. |
-| [handoff/](handoff/) | Working notes | Handoff between partners. |
-| [compute/](compute/) | Supporting | Compute-time accounting. |
+| **[thermostat_results/](thermostat_results/)** | **Final results** | SchNet on aspirin, naphthalene and ethanol. ROAM and ROAM+ with Stage B under Langevin and Nosé–Hoover, the 300 ps test of Fu et al., five metrics. Source of Tables 3, 5, 7 and 8 and of the per-run survival figure in the paper. |
+| [schnet_results/](schnet_results/) | Earlier analysis | SchNet analysis with an earlier λ selection. `scripts/compare.py` is the scorer used for the final tables, and `data/hr_aspirin_options.json` holds the StABlE comparison in Appendix D of the paper. |
+| [gemnet_results/](gemnet_results/) | Pilot | GemNet-T pilot, summarized in Appendix C of the paper. The main study is SchNet only. |
+| [milestone/](milestone/) | Course milestone | Milestone write-up (SchNet on rMD17 ethanol), with its notes, data, figures and the script that builds them. |
+| [compute/](compute/) | Supporting | Measured compute time per molecule and stage. |
+| [handoff/](handoff/) | Working notes | Step-by-step guide to the project written for the team. |
 
-`context/` is local only and never pushed.
+The stability and h(r) columns of the tables can be rebuilt from the committed per-run data with numpy alone,
+from the repository root:
+
+```bash
+python report/schnet_results/scripts/compare.py report/thermostat_results/data/hr_aspirin.json
+python report/schnet_results/scripts/compare.py report/thermostat_results/data/hr_naphthalene.json
+python report/schnet_results/scripts/compare.py report/schnet_results/data/hr_aspirin_options.json   # StABlE comparison
+```

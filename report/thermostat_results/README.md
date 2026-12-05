@@ -1,7 +1,9 @@
-# FINAL RESULTS — SchNet, final configuration
+# Final results: SchNet, final configuration
 
-These are the final results for the paper. Report: [thermostat_results.pdf](thermostat_results.pdf)
-(source `thermostat_results.tex`). Still running: see [PENDING.md](PENDING.md) (Langevin λ = 0.01 rows only).
+These are the results reported in the course paper (Tables 3, 5, 7 and 8 and the per-run survival figure).
+Write-up with force errors: [thermostat_results.pdf](thermostat_results.pdf) (source `thermostat_results.tex`).
+
+This folder was written before the method was named. "Plain margin" is **ROAM** and "Option 1" is **ROAM+**.
 
 ## Final configuration
 - **Model / data:** SchNet; aspirin, naphthalene, ethanol; Fu et al.'s MD17 splits (9,500 / 500 / 10,000).
@@ -25,6 +27,8 @@ These are the final results for the paper. Report: [thermostat_results.pdf](ther
 | Ethanol | 0 (already stable, nothing to train) | 0 |
 
 The λ = 0.01 rows are extra comparison points (excluded for the plain margin by the 5% force limit), not selected values.
+They exist for Nosé–Hoover training only. The matching Langevin rows are not part of the reported results;
+`modal run --detach cloud/modal/app.py::followups --kind langevin_lam0.01` trains and tests them.
 
 ## Configs
 | Arm | Langevin | Nosé–Hoover |
