@@ -5,11 +5,6 @@
 </p>
 
 <p align="center">
-  Daniel Argento &nbsp;·&nbsp; Hubert Lu &nbsp;·&nbsp; Rishabh Ranjan<br>
-  Stanford University &nbsp;·&nbsp; CS230: Deep Learning, Fall 2026
-</p>
-
-<p align="center">
   <a href="#results">Results</a> &nbsp;·&nbsp;
   <a href="#method">Method</a> &nbsp;·&nbsp;
   <a href="#getting-started">Getting started</a> &nbsp;·&nbsp;
