@@ -1,0 +1,375 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.95in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,booktabs,xcolor,tabularx}
+\usepackage[font=small,labelfont=bf,skip=5pt]{caption}
+\usepackage[numbers,compress]{natbib}
+\usepackage{hyperref}
+\hypersetup{colorlinks,linkcolor=teal,urlcolor=teal,citecolor=teal}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\kT}{k_BT}
+\newcommand{\lam}{\lambda}
+% Evidence tags, used where a statement carries weight.
+\newcommand{\checked}{\textsuperscript{\textcolor{teal}{\textsf{[checked]}}}}
+\newcommand{\inferred}{\textsuperscript{\textcolor{black!55}{\textsf{[inferred]}}}}
+\newcommand{\proposal}{\textsuperscript{\textcolor{black!55}{\textsf{[proposal]}}}}
+
+\title{\textbf{Beyond SchNet}\\[3pt]\large Notes on the GemNet-T spike, box expansion in foundation models,\\and a ROAM-style loss for it}
+\author{Working notes for Daniel and Rishabh}
+\date{16 December 2026}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+
+\noindent\textbf{How to read the tags.}
+\checked\ means the statement was read in our code, our committed data, or the text of the cited paper.
+\inferred\ means it is reasoning from checked facts.
+\proposal\ marks an idea that nobody has tested.
+
+\section*{Summary}
+\begin{itemize}
+  \item ROAM was built for SchNet, whose simulations fail by a slow slide into states that the model wrongly rates as low in energy.
+  \item GemNet-T fails in the opposite direction. Its energy is far too \emph{high} at the edge of the training data, and the molecule is thrown apart in one step. ROAM can only raise energy, so it has nothing to offer there.
+  \item Current foundation models rarely fail in either way on small molecules. They do share one clear failure, however. In constant-pressure simulations of a melt, the simulation box expands until the material is a gas~\cite{li2026meltquench}.
+  \item For most of those models the cause is an energy that is too \emph{low} at low density. This is the same sign of error as SchNet's, which makes it the most natural place to try a ROAM-style loss on a frontier model.
+\end{itemize}
+
+\section{The GemNet-T spike}
+
+\subsection{What the failure is}
+Table~\ref{tab:contrast} sets the two failures side by side.
+The GemNet-T numbers come from our naphthalene pilot, recorded in \path{report/gemnet_results}.
+
+\begin{table}[h]
+  \centering\small
+  \caption{The two failure modes we have observed.}
+  \label{tab:contrast}
+  \begin{tabularx}{\linewidth}{lYY}
+    \toprule
+     & SchNet~\cite{schutt2017schnet} & GemNet-T~\cite{gasteiger2021gemnet} \\
+    \midrule
+    Onset & Gradual, over picoseconds & A single 0.5~fs step \\
+    Model energy at the bad frame & Too low & Too high, by about $10^5$ to $10^6$~eV \\
+    Warning beforehand & Distances drift out of range & None found \\
+    Hidden distortion & 72--83\% under ROAM & Zero \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item In 57 of 60 failures, atoms move more than 2~\AA\ in one step.\checked
+  \item On a captured frame the largest force is about $6\times10^{7}$~eV/\AA. On a normal frame it is 3.4~eV/\AA.\checked
+  \item Frames 25~fs and 250~fs before the spike look alike and have ordinary forces.\checked
+  \item The spike is a property of the learned energy surface and not a numerical artefact. It reproduces in 64-bit precision, and the analytic force agrees with a finite-difference estimate.\checked
+  \item It behaves like a cliff and not like a single bad point. Adding small random displacements to a spike frame still produces a spike in 72--99\% of copies.\checked
+  \item The geometry is close to ordinary but not identical to it. In the one frame saved locally, a C--C--H angle is bent to about $94^\circ$, where the other replicas show $110$--$128^\circ$. This places one C$\cdots$H distance 0.06~\AA\ below the smallest value in training. The large force pushes that hydrogen back toward its normal position.\checked
+\end{itemize}
+
+A useful picture is therefore a wall in the right place that is roughly a million times too steep.
+This picture rests on a single frame, and the first step of any further work is to check it on all collected spikes.
+
+Fu et al.~\cite{fu2023forces} describe the same pattern for GemNet-T on water, where a local region becomes non-physical and very large forces follow.
+They also report that a smaller time step does not help.
+Stocker et al.~\cite{stocker2022robust} describe abrupt failures of GemNet as ``holes'' in the learned surface that close as the training set grows (we read this paper through a summary only).
+
+\subsection{Why the architecture allows it}
+A network passes numbers from one layer to the next.
+Many networks include normalisation layers, which rescale those numbers for every input so that they stay at a steady size.
+GemNet-T does not.
+It uses fixed scale constants instead, each fitted once on training data and then left unchanged~\cite{gasteiger2021gemnet}.\checked
+A fixed constant keeps the energy a smooth function of the atomic positions, which matters because forces are the slope of the energy.
+
+The cost appears outside the training data.
+The constants were chosen so that, for training-like inputs, each block returns numbers about as large as those it received.
+For an unfamiliar input a block can return larger numbers, the next block enlarges them again, and nothing downstream corrects the size.
+In our model the largest internal value on a spike frame grows from 23 to 988, then to 96{,}721, then to $1.1\times10^{7}$ across the four interaction blocks.
+On a normal frame it stays between 5 and 25.\checked
+The inputs to the first block are the same size in both cases, so the growth happens inside the learned layers.\checked
+All of this takes place within one evaluation of the model, which is why the force jumps in a single step.
+
+We ruled out the other candidates.\checked
+\begin{itemize}
+  \item Forces are gradients of the energy in our configuration and are not predicted directly.
+  \item The basis functions are bounded (Gaussian radial functions and a polynomial cutoff).
+  \item The 18-atom molecule never reaches the neighbour limit of 50.
+  \item Precision is not the cause, as noted above.
+\end{itemize}
+
+Two questions remain open.
+We have not traced which sub-layer does the amplifying.
+We also do not know why the spikes are far more frequent under Nos\'e--Hoover than under Langevin dynamics.
+
+\subsection{Why ROAM does not help}
+\begin{itemize}
+  \item \textbf{The sign is wrong.} ROAM raises the energy of a bad frame. Here the energy is already too high. The collected frames sit a median 0.56~eV above their anchors, more than the 0.43~eV margin, so the loss is satisfied before training begins.\checked
+  \item \textbf{There is no precursor.} ROAM contrasts an unhealthy frame with a healthy one from earlier in the same trajectory. Before a spike, every frame looks healthy.
+  \item \textbf{A larger weight made it worse.} At $\lam=300$ the median survival fell from 16.1 to 10.5~ps ($p=0.001$).\checked
+\end{itemize}
+
+A loss that pushes spike energies \emph{down} (a ceiling) removed the spikes it was trained on in a quick local test, but each new round of simulation found more.
+More labelled data near the edge of the training range, or a penalty on how fast the force may change, are the two directions we consider most plausible.\proposal
+Maheshwari et al.~\cite{maheshwari2025beyond} report that pre-training GemNet-T on a large dataset extends stable simulation of aspirin from about 43 to 274~ps, although their two models also differ in size.
+
+\section{How frontier models fail}
+We asked whether newer models share either failure.
+Mostly they do not, and their problems are quieter.
+One caveat applies to this whole section.
+No paper labels failures as gradual or sudden, so the labels below are our reading of how each paper describes its results.\inferred
+
+\begin{itemize}
+  \item \textbf{NequIP}~\cite{batzner2022nequip} is stable for the full 300~ps on every MD17 molecule in Fu et al.~\cite{fu2023forces}.\checked\ It is not immune. One of six alanine dipeptide runs fails in a spike-like way in the same benchmark, and StABlE~\cite{raja2025stable} reports instability on a larger peptide.
+  \item \textbf{MACE}~\cite{batatia2022mace}. The general-purpose model MACE-MP-0~\cite{batatia2023foundation} underestimates the curvature of the energy surface, so barriers come out too low~\cite{deng2024softening}. A later release, MACE-MPA-0, shows the box expansion of Section~\ref{sec:box}.\checked
+  \item \textbf{PENNe}~\cite{dick2026penne} was released on 2 December 2026 and has no independent stability benchmark yet. The paper reports stable nanosecond-scale liquid simulations. The one crash it describes is in a version with polarisation removed.
+  \item \textbf{Models that predict forces directly}, without taking the gradient of an energy, do not conserve energy and can heat a simulation steadily~\cite{bigi2025dark}.
+  \item \textbf{Silent failures} are now the more common problem. The run survives, but a density, a distribution of distances or a barrier is wrong. Our own ROAM models showed this on $h(r)$.
+\end{itemize}
+
+ROAM is a poor fit for silent failures, because it acts only on states that a rule flags.
+Methods that match an observable~\cite{raja2025stable} or a whole distribution~\cite{tzivrailis2026crmse} are designed for them.
+ROAM is a better fit where the model rates an unphysical state as too low in energy and the system slides into it.
+The next section describes such a case in foundation models.
+
+\section{Box expansion in foundation models}
+\label{sec:box}
+
+\subsection{Background}
+To simulate a bulk material, the atoms are placed in a box that is repeated in every direction, so the material has no surface.
+In a constant-pressure (NPT) simulation the box may grow or shrink.
+It grows when the model's internal pressure exceeds the target and shrinks when it is lower.
+The internal pressure is the slope of the energy with respect to volume, plus a thermal term.
+If the model says that energy keeps falling as the box grows, the box keeps growing.
+
+\subsection{What Li et al.\ found}
+Li et al.~\cite{li2026meltquench} generate amorphous IrO$_2$ by melting a crystal and cooling it at constant pressure.
+All statements in this subsection were read in the text of their paper.\checked
+
+\begin{itemize}
+  \item \textbf{Every model fails.} Eight foundation models give densities of 1--4~g/cm$^3$. The reference from ab initio MD (96 atoms) is 10.04~g/cm$^3$. A slower quench makes the result worse (0.2--1.1~g/cm$^3$).
+  \item \textbf{The models} are GRACE-2L-OMAT, ORB-v3, SevenNet-Omni, MACE-MPA-0, MatterSim-v1-5M, UMA-S~\cite{wood2025uma}, PET-OAM-XL and NequIP-OAM-XL.
+  \item \textbf{It is fast.} With GRACE the structure already looks like a gas after 1~ps, and the density is below 1~g/cm$^3$ within 10~ps.
+  \item \textbf{It is general.} Of 30 further materials, 19 show the same expansion.
+  \item \textbf{Six models have the wrong energy--volume curve.} In DFT the energy has a minimum near 9--10~g/cm$^3$ and rises as the material expands. GRACE, ORB, SevenNet, MACE, MatterSim and UMA instead predict an energy that falls steadily as density falls.
+  \item \textbf{Two models have the right curve and the wrong pressure.} PET-OAM-XL and NequIP-OAM-XL reproduce the minimum but overestimate the pressure (a mean absolute error of about 79{,}000~bar for PET-OAM-XL).
+\end{itemize}
+
+One result in the paper deserves emphasis.
+The authors compare GRACE with a small potential fitted only to IrO$_2$.
+GRACE is more accurate on energy, force and pressure for every snapshot in the first picosecond, and it is the one that fails.
+Its energy error is small but negative and grows as the box expands, reaching about $-0.08$~eV per atom.
+The small potential errs in the positive direction, which makes expansion costly, and it gives the right density.
+The paper's conclusion is that the sign of the error matters more than its size.
+This is the same lesson as Fu et al.~\cite{fu2023forces}, and it is the premise of ROAM: outside the data, an error toward higher energy is safe and an error toward lower energy is not.
+
+\subsection{The fixes in the paper}
+\begin{itemize}
+  \item \textbf{Pressure-targeted fine-tuning.} PET-OAM-XL is fine-tuned on ab initio MD frames with the stress term weighted heavily (weights of 0.1 on energy, 0.1 on force and 10 on stress). The density recovers to 10.66~g/cm$^3$. This needs new reference data.\checked
+  \item \textbf{A revised protocol.} The quench is run at fixed volume, and the box is released only for the final low-temperature equilibration, where the pressure errors are smaller. All tested models then give about 10.0~g/cm$^3$ with no retraining. Across the 30 materials the density error against ab initio references falls from 2.46 to 0.35~g/cm$^3$.\checked
+\end{itemize}
+
+The revised protocol is the baseline any new method must face, since it costs nothing.
+It avoids the faulty region and does not repair it.
+A model corrected this way would presumably still fail in any simulation that needs constant pressure at high temperature, such as the density of a liquid or thermal expansion.\inferred
+
+\subsection{Other corrections for density and pressure}
+\label{sec:related}
+Others have corrected density and pressure errors in machine-learned potentials.
+A search on 16 December 2026 found five kinds of correction (Table~\ref{tab:related}).
+We read these papers in part, with their later sections through summaries (Section~\ref{sec:verified}).
+
+\begin{table}[h]
+  \centering\small
+  \caption{Published corrections for density and pressure errors.}
+  \label{tab:related}
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.19\linewidth}Y>{\raggedright\arraybackslash}p{0.17\linewidth}>{\raggedright\arraybackslash}p{0.17\linewidth}}
+    \toprule
+    Approach & Example & Needs & Runaway expansion \\
+    \midrule
+    Fit to a measured density & Density alignment in BAMBOO~\cite{gong2024bamboo}, for liquid electrolytes. The density error falls from about 0.05 to 0.01~g/cm$^3$ & Experimental densities & Not addressed \\
+    Reweight the model's own simulations to match observables & DiffTRe~\cite{thaler2021difftre}, with pressure among its targets. Gumber et al.~\cite{gumber2025exafs} correct a 1.5\% lattice-parameter error in UO$_2$ & Experimental or reference observables & Not addressed \\
+    Fine-tune with DFT stress labels & Li et al.~\cite{li2026meltquench}. Loew et al.~\cite{loew2025pressure} for 0--150~GPa. Della Pia et al.~\cite{dellapia2025molecular} for MACE-MP-0 on molecular crystals & New DFT labels & Fixed for one material~\cite{li2026meltquench} \\
+    Widen the densities in the training data & Kim et al.~\cite{kim2026density}, Li et al.\ on water~\cite{li2025water}, Tai et al.\ on liquid metals~\cite{tai2026liquid} & New labelled structures & Fixed for small models \\
+    Add a correction to a frozen model & Menon et al.~\cite{menon2026correction} on GRACE, fitted to transformation temperatures. Liquid density of Au and Ag shifts by 3--6\% & Reference transition temperatures & Not addressed \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Three points bear on the proposal in the next section.
+\begin{itemize}
+  \item \textbf{Small models show the same runaway.} Li et al.~\cite{li2025water} report a water potential whose NPT simulations fail between 0.8 and 67~ps, depending on temperature, with a rapid fall in density. A broader training set removed the failure. Magd\u{a}u et al.~\cite{magdau2023liquids} are described by a later paper~\cite{chalykh2025electrolytes} as losing the liquid phase of a carbonate solvent until inflated and deflated boxes were added to the training set. We could not read the original.
+  \item \textbf{Pressure is a known weak point of foundation models.} A benchmark of 15 models finds that pressure ``remains poorly described across most models''~\cite{gawkowski2026dynamat}. Its authors suggest that the DFT stress labels in the training sets may be the limit, and they offer this as a possibility. The benchmark runs at fixed volume, so it does not test expansion.
+  \item \textbf{Every correction we found needs outside information.} This is new DFT labels, a measured density or a reference transition temperature. We found none that uses only the model's own failing simulations. CRMSE~\cite{tzivrailis2026crmse} is label-free in this sense, but it was tested on single molecules, which have no box.
+\end{itemize}
+
+Two baselines follow from the table, and a reviewer would expect both.
+One adds expanded and compressed boxes with DFT labels to the fine-tuning set.
+The other fits the model to the reference density directly.
+The proposal below still needs a density floor $\rho_{\min}$, which is a weaker requirement than a measured density for each material.
+
+\section{A ROAM-style loss for box expansion}
+Everything in this section is a proposal.\proposal
+
+\subsection{Why the idea transfers}
+ROAM has three parts, and each has a counterpart here.
+
+\begin{table}[h]
+  \centering\small
+  \caption{The parts of ROAM and their counterparts for box expansion.}
+  \begin{tabularx}{\linewidth}{lYY}
+    \toprule
+    Part & ROAM on SchNet & Box expansion \\
+    \midrule
+    Where failures come from & Short simulations with the current model & Short NPT simulations with the current model \\
+    Unhealthy frame $x^-$ & A bond or pair distance outside its training range & Density below a reference range \\
+    Correction & Raise $U(x^-)$ above a healthy anchor $x^0$ & Raise $U(x^-)$ above a denser anchor $x^0$ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+For the six models with a falling energy--volume curve, the error has the sign that ROAM corrects.
+Failures also appear within a picosecond on about a hundred atoms, so collecting them is cheap.
+
+\subsection{Energy form}
+Let $x=(R,h)$ be the atomic positions and the box, $\rho(x)$ the density and $N$ the number of atoms.
+A frame is unhealthy when $\rho(x)<\rho_{\min}$.
+The direct transplant of ROAM is
+\begin{equation}
+  \mathcal{L}=\mathcal{L}_{\text{keep}}+\lam\,\frac{\kT}{|\mathcal{B}|}\sum_{(x^-,\,x^0)\in\mathcal{B}}
+  \operatorname{softplus}\!\left(\frac{N\,m_a-\big[U_\theta(x^-)-U_\theta(x^0)\big]}{\kT}\right),
+  \label{eq:energy}
+\end{equation}
+where $m_a$ is a margin \emph{per atom} and $\mathcal{L}_{\text{keep}}$ holds the model's accuracy where it is already good.
+
+Three choices differ from the SchNet setting.
+\begin{itemize}
+  \item \textbf{The margin scales with system size.} Energy grows with the number of atoms, so a fixed margin would mean less in a larger box. The GRACE error of $-0.08$~eV per atom suggests that $m_a$ of order 0.05--0.1~eV is the relevant range.\inferred
+  \item \textbf{The threshold $\rho_{\min}$ needs calibrating.} A hot melt is less dense than the crystal, so a threshold set too high would flag healthy liquid. Our SchNet rule was the training range plus a small slack, and the analogue is the lowest density in trusted reference data at that temperature, minus a slack.
+  \item \textbf{At ambient pressure, energy is the right quantity.} At high pressure the comparison should use $U+PV$.
+\end{itemize}
+
+\subsection{Pressure form}
+The energy form fixes two energies, while the box responds to a slope.
+Our design notes raise the same concern for bonds, and the repository already contains a hinge on the restoring force along a stretched bond (\path{bond_restoring_loss} in \path{losses/margin.py}).
+The counterpart here asks that the model pull the box inward at every flagged frame,
+\begin{equation}
+  \mathcal{L}_{P}=\frac{1}{|\mathcal{B}|}\sum_{x^-\in\mathcal{B}}
+  \operatorname{softplus}\!\left(\frac{P_\theta(x^-)-P_{\text{ext}}+p_m}{s_P}\right),
+  \label{eq:pressure}
+\end{equation}
+where $P_\theta$ is the pressure that the barostat sees, $P_{\text{ext}}$ the target pressure, $p_m$ a margin and $s_P$ a scale.
+
+This form may also reach the two models whose energy--volume curve looks right.
+A pressure error of 79{,}000~bar acting over a 10\% change in volume amounts to about 0.06~eV per atom, which is close to the 0.045~eV per atom energy error reported for PET-OAM-XL.
+A slope error of that size can therefore sit inside an energy curve that appears correct.\inferred
+
+\subsection{Keeping accuracy without labels}
+In ROAM, $\mathcal{L}_{\text{keep}}$ is the ordinary energy and force loss on the training set.
+A foundation model's training set is large and may not be at hand.
+One label-free option is to penalise any change from the frozen pretrained model on frames that pass the health check, for example $\lVert F_\theta-F_{\theta_0}\rVert^2$.
+The whole method would then need no new reference calculations, which is its main advantage over pressure-targeted fine-tuning.
+
+\subsection{Lessons from ROAM that apply directly}
+\begin{itemize}
+  \item \textbf{A wall can create a holding pen.} ROAM on SchNet stopped bonds from breaking but left molecules parked in distorted states. Here the analogue is a material held just above $\rho_{\min}$ at the wrong density. The evaluation must include a quantity the loss never sees.
+  \item \textbf{The anchor should be known to be healthy.} We suspect that anchors taken 250~fs before a failure are sometimes already outside the data. The starting frame of each simulation is a safer anchor here.
+  \item \textbf{A cheaper control exists.} Take healthy frames and enlarge the box uniformly to make artificial low-density frames. If training on these works as well, simulations are not needed to find the failures. This arm should be run alongside.
+\end{itemize}
+
+\section{A first experiment}
+\label{sec:first}
+\begin{enumerate}
+  \item \textbf{Reproduce the failure} for one model with open weights, using the published protocol (ASE, Langevin thermostat, Berendsen-style barostat, 1~fs step, melt at 4000~K, quench to 300~K).
+  \item \textbf{Label the failure.} Plot density, energy per atom and pressure over the first picosecond. This confirms that the failure is a gradual slide and gives the scale for $m_a$ and $\rho_{\min}$.
+  \item \textbf{Train three arms} from the same starting model: no stability term, the energy form (Eq.~\ref{eq:energy}) and the pressure form (Eq.~\ref{eq:pressure}), plus the uniform-expansion control.
+  \item \textbf{Compare with the published fixes}, the revised protocol and pressure-targeted fine-tuning, and with the two baselines in Section~\ref{sec:related}.
+\end{enumerate}
+
+\begin{table}[h]
+  \centering\small
+  \caption{Proposed evaluation. The last three rows are quantities the loss does not train on.}
+  \begin{tabularx}{\linewidth}{lY}
+    \toprule
+    Metric & Target \\
+    \midrule
+    Final density after an NPT quench & Close to the ab initio value of 10.04~g/cm$^3$ \\
+    Density of the melt at high temperature under NPT & Stable. The revised protocol does not address this case \\
+    Peak positions of the radial distribution functions & Ir--O, O--O and Ir--Ir near 1.96, 2.76 and 3.48~\AA\ \\
+    Energy--volume curve & A minimum near 9--10~g/cm$^3$, as in DFT \\
+    Force error on healthy frames & No worse than the starting model \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Next steps}
+\label{sec:next}
+This plan assumes about four weeks before a mid-January submission deadline.\proposal
+It starts with a short pilot on box expansion, because the result decides what the paper is.
+
+\subsection{Pilot on box expansion (three to four days)}
+The pilot is the first experiment of Section~\ref{sec:first} cut down to its smallest form.
+\begin{enumerate}
+  \item \textbf{Reproduce the failure.} Take one foundation model with open weights and run the published protocol on IrO$_2$. MACE-MPA-0 is the obvious candidate, though we have not confirmed which of the eight models have open weights. The check is that the density collapses within a few picoseconds, as reported.
+  \item \textbf{Plot energy against density.} Take healthy frames, enlarge the box in steps and plot the model's energy. This takes minutes and shows whether the model has the falling curve.
+  \item \textbf{Run the smallest training test.} Collect about 50 failing frames, apply the energy form (Eq.~\ref{eq:energy}) and repeat the simulation. This also measures what fine-tuning a foundation model costs.
+\end{enumerate}
+
+The test that matters is the hot melt under NPT, which the revised protocol of Li et al.\ does not cover.
+A loss that holds the density there would be a result that no published fix provides.
+
+\subsection{Decision point (around 23 December)}
+\begin{itemize}
+  \item \textbf{If the pilot works,} the paper becomes ROAM on SchNet together with a transfer to a failure of frontier models. This answers the objection that SchNet is an old model.
+  \item \textbf{If it does not,} the paper stays on SchNet and is strengthened with the work below.
+\end{itemize}
+
+\subsection{Work to run in parallel}
+These steps are useful whichever way the pilot goes.
+The longer report, \path{docs/future_directions.md}, gives the reasoning behind them.
+\begin{itemize}
+  \item \textbf{Three diagnostics on existing SchNet runs.} For each failing frame, log its energy gap to the anchor, $U(x^-)-U(x^0)$. Check whether the anchors are themselves inside the data. Count which distances fail. These cost no new training. They need the sweep outputs on Daniel's Modal workspace.
+  \item \textbf{A matched-budget comparison with StABlE} on the four metrics of the paper.
+  \item \textbf{Two cheap sweeps.} Select $\lam$ on the strict check, and try the anchor types that exist in \path{losses/anchors.py} and were never run.
+\end{itemize}
+
+\subsection{An optional bridge}
+Run the water system of Fu et al.~\cite{fu2023forces} under NPT with SchNet or NequIP.
+Their benchmark uses a thermostat only, so the box is fixed.
+This is the smallest step from our current setup to a pressure test, and it would show whether small models expand as well.
+
+\subsection{What the plan needs}
+\begin{itemize}
+  \item \textbf{The Modal sweep outputs} from Daniel, for the diagnostics.
+  \item \textbf{A compute budget} for the pilot, since the cost of fine-tuning is unknown.
+\end{itemize}
+
+The main risk is time.
+The pilot needs infrastructure that is new to us, namely periodic boxes, stress and the code of a foundation model.
+We would cap it at four days and return to the SchNet paper if it is not clearly working by then.
+
+\section{Cautions}
+\begin{itemize}
+  \item \textbf{We found nobody who has tried this.} The search in Section~\ref{sec:related} found no label-free loss on a model's own expanded frames, but it was not systematic. The transfer from molecules to a periodic box is our own reasoning.
+  \item \textbf{The compute cost is unknown.} We have not measured what fine-tuning a foundation model costs. The simulations themselves are short.
+  \item \textbf{The free baseline is strong.} The revised protocol recovers the density for every model tested. A ROAM-style loss is worth pursuing only if it repairs cases that the protocol cannot reach.
+  \item \textbf{Reference data may be limited.} Li et al.\ state that their data are contained in the article and its supplement. We have not checked whether the DFT energy--volume points can be obtained in a usable form.
+  \item \textbf{One system.} The detailed diagnosis is for IrO$_2$. The 30-material survey used a single model.
+  \item \textbf{GemNet-T remains a separate problem.} Nothing in Sections 3--5 addresses the spike.
+\end{itemize}
+
+\section{What was and was not verified}
+\label{sec:verified}
+\begin{itemize}
+  \item \textbf{Read in full:} Li et al.~\cite{li2026meltquench} (main text and supplementary table of models) and the relevant sections of Fu et al.~\cite{fu2023forces}.
+  \item \textbf{Read in part or through a summary:} Stocker et al.~\cite{stocker2022robust}, Deng et al.~\cite{deng2024softening}, Bigi et al.~\cite{bigi2025dark}, the PENNe paper~\cite{dick2026penne} and the CRMSE paper~\cite{tzivrailis2026crmse}. The statements we attribute to them are brief for that reason.
+  \item \textbf{Read in part for Section~\ref{sec:related}:} the papers in Table~\ref{tab:related} other than Li et al.~\cite{li2026meltquench}, together with the benchmark~\cite{gawkowski2026dynamat} and Chalykh et al.~\cite{chalykh2025electrolytes}. The opening sections were read directly and the later sections through summaries. DiffTRe~\cite{thaler2021difftre} is known to us only through a search summary. The loss used for density alignment in BAMBOO is in a supplement that we did not read. Magd\u{a}u et al.~\cite{magdau2023liquids} was not read.
+  \item \textbf{From our own data:} every GemNet-T number, taken from \path{report/gemnet_results} and local probe files. The geometry of the spike frame comes from one capture.
+  \item \textbf{Not verified:} whether the eight models' weights are all openly available, and the number of atoms in the foundation-model simulations of Li et al.\ (the 96 atoms refer to their ab initio reference).
+\end{itemize}
+
+{\small
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+}
+\end{document}
