@@ -32,7 +32,7 @@ class CRMSEConfig:
 
 
 def run_crmse(model, optimizer, cfg, buffer, energy_fn, force_fn, ef_loss_fn,
-              sample_data, val_force_mae_fn, log=print):
+              sample_data, val_force_mae_fn, log=print, checkpoint=None):
     """buffer: (M, N, 3) persistent chains, updated in place. Returns the history."""
     if cfg.step_size is None:
         raise ValueError("crmse.step_size is not set; tune it for eV/Å (see configs/crmse/base.yml)")
@@ -43,6 +43,8 @@ def run_crmse(model, optimizer, cfg, buffer, energy_fn, force_fn, ef_loss_fn,
             for s in range(0, buffer.shape[0], cfg.ula_chunk):
                 buffer[s:s + cfg.ula_chunk] = ula_step(
                     buffer[s:s + cfg.ula_chunk], None, cfg.step_size, beta, force_fn=force_fn)
+        if not torch.isfinite(buffer).all():
+            raise FloatingPointError(f"Non-finite CRMSE samples at epoch {epoch}, check ULA step size")
         for _ in range(cfg.steps_per_epoch):
             x_neg = buffer[torch.randint(buffer.shape[0], (cfg.batch_size,), device=buffer.device)]
             l_cr = contrastive_term(energy_fn(model, sample_data(cfg.batch_size)),
@@ -51,11 +53,13 @@ def run_crmse(model, optimizer, cfg, buffer, energy_fn, force_fn, ef_loss_fn,
             optimizer.zero_grad()
             loss.backward()
             if cfg.grad_clip is not None:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip, error_if_nonfinite=True)
             optimizer.step()
         record = {"epoch": epoch, "l_cr": l_cr.item(), "loss": loss.item()}
         if epoch % cfg.log_every == 0 or epoch == cfg.epochs - 1:
             record["val_force_mae"] = val_force_mae_fn(model)
         history.append(record)
+        if checkpoint is not None:
+            checkpoint(history, buffer)
         log(record)
     return history

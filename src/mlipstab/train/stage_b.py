@@ -55,7 +55,8 @@ class StageBConfig:
 
 
 def run_stage_b(model, optimizer, cfg, simulate_fn, energy_fn, ef_loss_fn,
-                val_force_mae_fn, anchor_fn=None, bonds=None, b0=None, log=print, obs_fn=None):
+                val_force_mae_fn, anchor_fn=None, bonds=None, b0=None, log=print, obs_fn=None,
+                checkpoint=None):
     if cfg.restore_weight > 0 and bonds is None:
         raise ValueError("restore_weight > 0 needs bonds and b0")
     buffer = FailureBuffer(cfg.buffer_capacity)
@@ -127,5 +128,7 @@ def run_stage_b(model, optimizer, cfg, simulate_fn, energy_fn, ef_loss_fn,
             model.load_state_dict(last_good)
             record["guardrail_tripped"] = True
             break
+        if checkpoint is not None:
+            checkpoint(history, buffer.items)
 
     return history

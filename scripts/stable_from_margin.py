@@ -32,12 +32,12 @@ FU = Path("/vol/data/forces_not_enough/md17")
 DATA = Path("/vol/data/stable_fu")
 
 
-def build_data(molecule):
-    (DATA / "md17").mkdir(parents=True, exist_ok=True)
-    link = DATA / "md17" / molecule
+def build_data(molecule, data=DATA):
+    (data / "md17").mkdir(parents=True, exist_ok=True)
+    link = data / "md17" / molecule
     if not link.exists():
         link.symlink_to(FU / molecule)
-    contig = DATA / "contiguous-md17" / molecule / "10k" / "val"
+    contig = data / "contiguous-md17" / molecule / "10k" / "val"
     if not (contig / "nequip_npz.npz").exists():
         contig.mkdir(parents=True, exist_ok=True)
         raw = np.load(FU / f"md17_{molecule}.npz")
