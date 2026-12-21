@@ -44,10 +44,21 @@ def seed_crmse_buffer(backend, cfg, size):
     dev = lambda x: bond_deviation(x, backend.bonds, backend.b0) > det["bond_threshold"]
     traj, _ = backend.langevin(backend.sample_train(sim["n_replicas"]),
                                int(round(sim["max_ps"] * 1000 / sim["timestep_fs"])), every, dev, sim)
-    bad = dev(traj)  # (T, R)
-    first = torch.where(bad.any(0), bad.float().argmax(0), torch.tensor(len(traj) - 1, device=bad.device))
-    keep = torch.arange(len(traj), device=bad.device)[:, None] <= first[None]
-    pool = traj[keep]
+    if sim.get("guard_before_force"):
+        # Guarded trajectories reset before saving. Include the actual first crossing
+        # and exclude all saved frames at or after that restart.
+        keep = torch.ones(traj.shape[:2], dtype=torch.bool, device=traj.device)
+        crossings = []
+        for event in backend.last_rollout_events:
+            first_reset = (event["step"] + every - 1) // every
+            keep[first_reset:, event["replicas"]] = False
+            crossings.append(event["x_fail"].to(traj.device))
+        pool = torch.cat([traj[keep], *crossings])
+    else:
+        bad = dev(traj)  # (T, R)
+        first = torch.where(bad.any(0), bad.float().argmax(0), torch.tensor(len(traj) - 1, device=bad.device))
+        keep = torch.arange(len(traj), device=bad.device)[:, None] <= first[None]
+        pool = traj[keep]
     return pool[torch.randint(len(pool), (size,), device=pool.device)].clone()
 
 
@@ -58,6 +69,7 @@ def main():
     p.add_argument("--molecule", default=None)
     p.add_argument("--model", default=None)
     p.add_argument("--seed", type=int, default=None)
+    p.add_argument("--save-cycles", action="store_true")
     args = p.parse_args()
     cfg = load_config(args.config)
     for key in ("molecule", "model", "seed"):
@@ -84,11 +96,19 @@ def main():
         "topology": {"bonds": backend.bonds.cpu().tolist(), "b0": backend.b0.cpu().tolist(),
                      "atomic_numbers": backend.data["train"]["z"].tolist()}}, indent=1))
 
+    def save_cycle(history, replay):
+        tmp = out / "cycle.tmp"
+        torch.save({"state_dict": backend.model.state_dict(), "optimizer": optimizer.state_dict(),
+                    "history": history, "replay": replay}, tmp)
+        tmp.replace(out / f"cycle{len(history)}.pt")
+        print(f"Saved cycle {len(history)}", history[-1], flush=True)
+
+    checkpoint = save_cycle if args.save_cycles else None
     if args.method == "crmse":
         ccfg = CRMSEConfig(**cfg["crmse"], temperature=cfg["simulate"]["temperature"])
         buffer = seed_crmse_buffer(backend, cfg, ccfg.buffer_size)
         history = run_crmse(backend.model, optimizer, ccfg, buffer, backend.energy_fn, backend.forces,
-                            ef_loss_fn, backend.sample_train, backend.val_force_mae_fn)
+                            ef_loss_fn, backend.sample_train, backend.val_force_mae_fn, checkpoint=checkpoint)
         used = dataclasses.asdict(ccfg)
     else:
         scfg = StageBConfig(**{**cfg["stage_b"], "device": str(backend.device)})
@@ -108,7 +128,7 @@ def main():
             simulate_fn=backend.make_simulate_fn(cfg, progress_dir=out / "rollouts"), energy_fn=backend.energy_fn,
             ef_loss_fn=ef_loss_fn, val_force_mae_fn=backend.val_force_mae_fn,
             anchor_fn=make_anchor_fn(scfg.anchor, backend.bonds, backend.b0, backend.frames("train")),
-            bonds=backend.bonds, b0=backend.b0, obs_fn=obs_fn)
+            bonds=backend.bonds, b0=backend.b0, obs_fn=obs_fn, checkpoint=checkpoint)
         used = dataclasses.asdict(scfg)
 
     backend.save(out / "ckpt.pt")

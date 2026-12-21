@@ -47,15 +47,18 @@ def md(molecule: str, model_dir: str, out: str, seed: int, init_idx: int, weight
         raise subprocess.CalledProcessError(process.returncode, cmd)
 
 
-@app.function(volumes={"/vol": volume}, timeout=24 * 3600, cpu=4, memory=8192, retries=1)
+@app.function(volumes={"/vol": volume}, timeout=int(os.environ.get("MLIP_MD_TIMEOUT_S", 86400)),
+              cpu=int(os.environ.get("MLIP_MD_CORES", 4)), memory=8192,
+              retries=int(os.environ.get("MLIP_MD_RETRIES", 1)),
+              env={"OMP_NUM_THREADS": os.environ.get("MLIP_MD_CORES", "4")})
 def md_cpu(molecule: str, model_dir: str, out: str, seed: int, init_idx: int, weights: str = "", max_ps: float = 300.):
     """md() on a CPU-only container (no GPU visible, so MDsim's trainer runs on CPU). SchNet on a
     small molecule is launch-overhead bound, and CPU containers are not limited by the GPU cap."""
     cmd = [PYTHON, "/opt/fane_md.py", molecule, model_dir, out, str(seed), str(init_idx), str(max_ps)]
-    process = subprocess.Popen(cmd + ([weights] if weights else []), env={**os.environ, "OMP_NUM_THREADS": "4"})
+    process = subprocess.Popen(cmd + ([weights] if weights else []))
     while process.poll() is None:
         try:
-            process.wait(timeout=300)
+            process.wait(timeout=60)
         except subprocess.TimeoutExpired:
             volume.commit()
     volume.commit()
@@ -92,7 +95,8 @@ def md_many(jobs: list):
 
 
 @app.function(volumes={"/vol": volume}, timeout=24 * 3600)
-def launch(molecule: str, model: str, seeds: list, lams: list, sweep: str, extra: str = "", pack: int = 1, cpu: bool = False):
+def launch(molecule: str, model: str, seeds: list, lams: list, sweep: str, extra: str = "", pack: int = 1,
+           cpu: bool = False, extras_only: bool = False):
     import json
 
     read = "import json, yaml; print(json.dumps(yaml.safe_load(open('/opt/protocol.yml'))['evaluation']['replicas']))"
@@ -100,7 +104,7 @@ def launch(molecule: str, model: str, seeds: list, lams: list, sweep: str, extra
     jobs = []
     for seed in seeds:
         model_dir = VOL / f"checkpoints/fane_seed{seed}/{model}/md17-{molecule}_10k_{model}"
-        variants = [("stageA", "")] + [
+        variants = ([] if extras_only else [("stageA", "")]) + [
             (f"lam{lam:g}", str(VOL / f"sweeps/{sweep}/{molecule}_{model}/train/lam{lam:g}/{molecule}_{model}_seed{seed}/ckpt.pt"))
             for lam in lams] + [
             (tag, template.format(seed=seed)) for tag, template in (e.split("=", 1) for e in extra.split(",") if e)]
@@ -216,10 +220,10 @@ def report(molecule: str = "naphthalene", model: str = "schnet"):
 @app.local_entrypoint()
 def main(molecule: str = "naphthalene", model: str = "schnet", seeds: str = "0,1,2",
          lams: str = "", sweep: str = "naphthalene_fu", extra: str = "", pack: int = 1, cpu: bool = False,
-         spawn: bool = False):
+         spawn: bool = False, extras_only: bool = False):
     """--spawn (with --detach) returns once queued, so a sleeping laptop cannot stop the runs."""
     args = (molecule, model, [int(s) for s in seeds.split(",")],
-            [float(x) for x in lams.split(",") if x], sweep, extra, pack, cpu)
+            [float(x) for x in lams.split(",") if x], sweep, extra, pack, cpu, extras_only)
     if spawn:
         print(f"launch call: {launch.spawn(*args).object_id}")
     else:

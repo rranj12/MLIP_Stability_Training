@@ -84,7 +84,7 @@ def prepare(molecules: list):
 
 
 @app.function(gpu=os.environ.get("MLIP_GPU", "A10G"), volumes={"/vol": volume},
-              timeout=24 * 3600, cpu=8, memory=32768, retries=0)
+              timeout=int(os.environ.get("MLIP_RUN_TIMEOUT_S", 86400)), cpu=8, memory=32768, retries=0)
 def train(model: str, molecule: str, seed: int):
     if not (DATA / molecule / "10k/train/nequip_npz.npz").exists():
         raise FileNotFoundError(f"no data for {molecule}; run prepare first")
