@@ -12,6 +12,30 @@ A stretched bond can warn us about a chemical event. It tells us very little abo
 
 **Ron's question is when this matters in practice.** In [Fu et al., Table 5 and Fig. 5](https://arxiv.org/pdf/2210.07237#page=10), GemNet-T finished 6/6 five-nanosecond alanine-dipeptide runs and NequIP finished 5/6. Both missed parts of the free-energy surface. That experiment used metadynamics and implicit solvent. We need a separate estimate for each released checkpoint, system and protocol in explicit water.
 
+## One trajectory, three questions
+
+Follow one residue and its backbone N–H in a movie of the peptide surrounded by water. **Shape** asks how the backbone is twisted. **Chemistry** asks which atom the H belongs to. **Hydration** asks which waters are nearby and how they point. All three can be measured from positions over time.
+
+### Shape · Where does the peptide spend its time?
+
+The two [backbone dihedrals](https://www.ebi.ac.uk/training/online/courses/foundations-protein-structure/fundamentals-of-protein-composition/the-peptide-bond-and-primary-structure/the-ramachandran-plot-a-map-of-the-possible/) φ and ψ measure rotation about N–Cα and Cα–C. Each uses four atoms. Rotating about these bonds can leave their lengths almost unchanged while changing steric contacts and water interactions. One frame gives one point on a residue's φ/ψ map. A **basin** is a region of related shapes around a free-energy minimum. Its **population** is the fraction of time spent there.
+
+Suppose two basins cover all frames. A matched reference spends 60% in A and 40% in B. The model visits both but spends 90% in A. Its estimated error in A is **+30 percentage points**. That is the observation. At equilibrium the A:B odds changed from 1.5 to 9, equivalent to favoring A by an extra kBT ln(6), about 1.07 kcal/mol at 300 K. This is a free-energy difference across many peptide and water arrangements, even if the two lowest-energy snapshots look equally favorable. A short trajectory stuck near its starting point can produce the same numbers. Check returns from both starting basins before blaming the potential.
+
+### Chemistry · Did the hydrogen leave?
+
+In `peptide N—H ··· O(water)`, the solid line is a covalent bond and the dots are a hydrogen bond. Water can approach, leave or exchange places with another water while H stays attached to N. That is ordinary hydration.
+
+Track the **same N and H** every step. At 1 fs, an N–H separation above 2 Å for 20 steps followed by recovery is a short excursion. A continuous 500-step interval above 2 Å meets our proposed 0.5 ps loss rule. If the same water oxygen also stays within 1.25 Å of that H for 100 steps, flag a possible transfer. Track any return. These are screening thresholds. Establishing that the reaction is physically wrong requires independent evidence.
+
+### Hydration · How many waters, and how often are they aligned?
+
+- **Coordination** counts distinct water oxygens near a chosen site per frame. For example, counts of 1, 2, 1 and 0 near one carbonyl oxygen average to 1.0 water. Set the shell radius from the first minimum of the reference site–water distance distribution (radial distribution function) and hold it fixed across models.
+- **Hydrogen-bond occupancy** counts the fraction of intact frames with at least one suitably oriented water at that site. For carbonyl O, water donates `O(water)—H ··· O=C`. For amide N–H, water accepts. Use the distance and angle rule below. Two qualifying frames out of four give 50% occupancy, even if different waters supplied the two contacts. Water residence time is a separate measurement.
+- **Solvent forces** in our preservation check mean the total predicted forces on water atoms, identified by the topology. Compare each Cartesian component on the same intact configurations against the chosen reference in eV/Å. A force component is the negative energy derivative with respect to that coordinate. Isolating the part of a peptide atom's force due to water would require an explicit decomposition for a many-body model. Neither counting contacts nor detecting H loss requires that decomposition.
+
+**Why condition hydration on shape?** Suppose the N–H site bonds to water in 80% of A frames and 20% of B frames in both models. The reference's overall occupancy is 0.60 × 0.80 + 0.40 × 0.20 = **56%**. The model gives 0.90 × 0.80 + 0.10 × 0.20 = **74%**. The entire 18-point difference comes from the shape mix. A difference that persists *within A* motivates a closer look at peptide–water interactions.
+
 ## 1. What can go wrong?
 
 The observations below motivate hypotheses. The proposed mechanisms still need testing.
